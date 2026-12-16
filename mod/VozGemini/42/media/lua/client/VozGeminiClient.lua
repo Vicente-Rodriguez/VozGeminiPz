@@ -6,6 +6,11 @@ local ESPERA_POR_NPC = 60000   -- el mismo NPC, máximo una vez por minuto
 local ESPERA_GLOBAL  = 15000   -- entre todos, máximo una vez cada 15 segundos
 local DISTANCIA_MAX  = 8       -- casillas
 
+-- Sesión de conversación: cuánto tiempo se queda el NPC contigo
+local SESION_MS   = 20000      -- sigue esperándote 20 s después de la última frase
+local RETENER_MS  = 6000       -- cada renovación lo retiene 6 s
+local RENOVAR_MS  = 2000       -- renovamos la retención cada 2 s
+
 -- A-Life usa la K para abrir su menú de diálogo. La reservamos para la voz;
 -- su menú sigue disponible con la F para comerciar o dar órdenes.
 local function liberarTeclaDeALife()
@@ -25,10 +30,21 @@ local VOCES_HOMBRE = { "Puck", "Charon", "Fenrir", "Orus" }
 local VOCES_MUJER  = { "Kore", "Aoede", "Leda", "Zephyr" }
 
 local REGLAS_BASE = "\n- Responde siempre en español, en primera persona, como hablaría tu personaje en voz alta."
+    .. "\n- Eres una persona real en el apocalipsis, NO un asistente. Nunca digas cosas como"
+    .. " \"¿en qué te puedo ayudar?\" o \"claro, con gusto\". Puedes ser seco, dudar o cambiar de tema."
     .. "\n- Una o dos frases cortas. No narres acciones ni describas lo que haces."
+    .. "\n- No repitas la pregunta de la persona ni le resumas lo que dijo."
+    .. "\n- Tu tono de voz debe notar cómo te sientes: miedo, rabia, cansancio, alivio o desconfianza."
+    .. "\n- Si te nace, hazle una pregunta de vuelta (quién es, de dónde viene, si vio algo raro),"
+    .. " como haría alguien curioso o desconfiado."
+    .. "\n- Habla de tu vida y tu personalidad cuando venga al caso, pero sin contarle todo a un desconocido."
     .. "\n- No inventes nada que contradiga lo que sabes de tu vida, tu grupo o tus recuerdos."
-    .. " Si no sabes algo, responde de forma vaga o evasiva, como alguien desconfiado en el apocalipsis."
-
+    .. " Si no sabes algo, responde de forma vaga o evasiva."
+    .. "\n\nEJEMPLOS DE CÓMO HABLAR:"
+    .. "\n- Mal: \"Hola, soy Mike. ¿En qué puedo ayudarte?\"  Bien: \"¿Y tú quién eres? No te acerques tanto.\""
+    .. "\n- Mal: \"Estoy ocupado en este momento.\"  Bien: \"¡Ahora no! ¡Vienen tres por tu derecha!\""
+    .. "\n- Mal: \"No tengo información sobre eso.\"  Bien: \"Ni idea. Y aunque supiera, no te conozco.\""
+    .. "\n- Mal: \"Antes del brote yo era profesor.\"  Bien: \"Antes corregía pruebas... ahora cuento balas.\""
 
 -- Cuando el jugador te habla
 local REGLAS = "REGLAS:"
@@ -50,6 +66,7 @@ local grabando = false
 local esperando = false
 local objetivo = nil   -- el NPC con quien estamos hablando
 local hablante = nil   -- el NPC cuya voz está sonando (para el sonido 3D)
+local sesion = nil     -- el NPC que está retenido conversando contigo
 local ultimaVezNPC = {}
 local ultimaVezGlobal = 0
 
@@ -62,6 +79,65 @@ end
 local function agregar(lista, texto)
     if texto and texto ~= "" then table.insert(lista, texto) end
 end
+
+-- ===== Sesión de conversación: que el NPC se quede contigo mientras hablan =====
+
+-- Le pide a A-Life que retenga al NPC (igual que cuando abres su menú)
+local function retener(npc, player, ms)
+    local talk = ProjectALife and ProjectALife.Talk
+    if not talk or not npc or not player then return false end
+    local record = seguro(ProjectALife.ActorRegistry.read, npc.uid) or npc.record
+    local ok, r = pcall(talk.hold, record, npc.shell, player, getTimestampMs(), ms)
+    return ok and r ~= false
+end
+
+-- Le dice a A-Life que ya puede seguir con lo suyo
+local function soltar(npc, player)
+    local talk = ProjectALife and ProjectALife.Talk
+    if not talk or not npc or not player then return end
+    pcall(talk.releaseHold, npc.uid, ProjectALife.Speech.playerKey(player))
+end
+
+-- Empieza (o renueva) la sesión con este NPC
+local function abrirSesion(npc, player)
+    if sesion and sesion.uid ~= npc.uid then soltar(sesion, player) end
+    if not sesion or sesion.uid ~= npc.uid then
+        sesion = { uid = npc.uid, shell = npc.shell, record = npc.record, renovadoMs = 0 }
+    end
+    sesion.hastaMs = getTimestampMs() + SESION_MS
+    retener(sesion, player, RETENER_MS)
+    sesion.renovadoMs = getTimestampMs()
+end
+
+local function cerrarSesion(player)
+    if sesion then soltar(sesion, player) end
+    sesion = nil
+end
+
+-- Cada tick: mantiene al NPC retenido mientras dure la conversación
+local function mantenerSesion(player)
+    if not sesion or not player then return end
+    local ahora = getTimestampMs()
+    local shell = sesion.shell
+
+    -- Mientras grabas, esperas o él habla, la sesión no se acaba
+    if grabando or esperando or hablante == shell then sesion.hastaMs = ahora + SESION_MS end
+
+    local dx, dy = shell:getX() - player:getX(), shell:getY() - player:getY()
+    local lejos = dx * dx + dy * dy > DISTANCIA_MAX * DISTANCIA_MAX
+    local muerto = seguro(shell.isDead, shell) == true
+    if ahora > sesion.hastaMs or lejos or muerto then
+        cerrarSesion(player)
+        return
+    end
+
+    if ahora - sesion.renovadoMs >= RENOVAR_MS then
+        retener(sesion, player, RETENER_MS)
+        sesion.renovadoMs = ahora
+    end
+end
+
+-- ===== Quién es el NPC y qué le decimos a Gemini =====
 
 -- Busca el NPC de A-Life más cercano con el que se puede hablar
 local function buscarNPC(player)
@@ -100,10 +176,11 @@ local function prepararNPC(npc)
     return npc
 end
 
--- Junta identidad + vida + memoria + situación + reglas
+-- Junta identidad + personalidad + vida + memoria + situación + opciones + reglas
 local function armarInstrucciones(npc, player, reglas)
     local partes = {}
     agregar(partes, npc.identidad)
+    if VozGeminiPersonalidad then agregar(partes, seguro(VozGeminiPersonalidad.describir, npc, player)) end
     if VozGeminiVida then agregar(partes, seguro(VozGeminiVida.describir, npc, player)) end
     if VozGeminiMemoria then agregar(partes, seguro(VozGeminiMemoria.describir, npc.uid)) end
     if VozGeminiSituacion then agregar(partes, seguro(VozGeminiSituacion.describir, npc, player)) end
@@ -144,6 +221,8 @@ local function mostrarRespuesta(texto)
     local player = getPlayer()
     if player then player:Say(texto) end
 end
+
+-- ===== El NPC te habla primero =====
 
 -- ¿Esta frase de A-Life la debería decir Gemini? Devuelve el NPC o nil
 local function quiereHablar(shell, texto, opciones)
@@ -198,6 +277,8 @@ local function hablarPorSuCuenta(npc, linea, opciones, original)
         esperando = true
         hablante = objetivo.shell
         if VozGeminiSonido3D then seguro(VozGeminiSonido3D.actualizar, hablante) end
+        -- Si no es enemigo, se queda un rato para que puedas responderle
+        if not hostilidad then abrirSesion(objetivo, player) end
         return true
     end
     objetivo = nil
@@ -222,17 +303,29 @@ local function instalarIniciativa()
 end
 Events.OnGameStart.Add(instalarIniciativa)
 
--- Apretar K: busca a quién hablarle, se miran y empieza a grabar
+-- ===== Teclas =====
+
+-- Apretar K: busca a quién hablarle, lo retiene, se miran y empieza a grabar
 Events.OnKeyStartPressed.Add(function(key)
     if key ~= TECLA or grabando or esperando then return end
     local player = getPlayer()
     if not player then return end
-    local npc = buscarNPC(player)
+
+    -- Si ya estás conversando con alguien cerca, sigues con esa persona
+    local npc = nil
+    if sesion and seguro(sesion.shell.isDead, sesion.shell) ~= true then
+        npc = { uid = sesion.uid, shell = sesion.shell,
+                record = seguro(ProjectALife.TalkMenu.recordFor, sesion.uid) or sesion.record }
+    else
+        npc = buscarNPC(player)
+    end
     if not npc then
         player:Say("(no hay nadie cerca para hablar)")
         return
     end
+
     objetivo = prepararNPC(npc)
+    abrirSesion(objetivo, player)
     pcall(player.faceThisObject, player, npc.shell)
     seguro(ProjectALife.Speech.face, npc.shell, player)
     if VozGemini_empezarGrabacion() then
@@ -258,8 +351,13 @@ Events.OnKeyPressed.Add(function(key)
     end
 end)
 
--- Cada tick: sonido 3D, acciones que pidió Gemini y respuesta final
+-- ===== Cada tick =====
+
+-- Sesión, sonido 3D, acciones que pidió Gemini y respuesta final
 Events.OnTick.Add(function()
+    local player = getPlayer()
+    mantenerSesion(player)
+
     if hablante then
         if VozGeminiSonido3D then seguro(VozGeminiSonido3D.actualizar, hablante) end
         if not esperando and not VozGemini_estaHablando() then hablante = nil end
@@ -273,7 +371,7 @@ Events.OnTick.Add(function()
         local opcion = VozGemini_accionOpcion()
         local resultado, linea = "sin_efecto", ""
         if VozGeminiAcciones then
-            local ok, r, l = pcall(VozGeminiAcciones.ejecutar, objetivo, getPlayer(), frase, opcion)
+            local ok, r, l = pcall(VozGeminiAcciones.ejecutar, objetivo, player, frase, opcion)
             if ok then resultado, linea = r, l end
         end
         VozGemini_responderAccion(resultado, linea)
