@@ -104,6 +104,9 @@ local function armarInstrucciones(npc, player, reglas)
     if VozGeminiVida then agregar(partes, seguro(VozGeminiVida.describir, npc, player)) end
     if VozGeminiMemoria then agregar(partes, seguro(VozGeminiMemoria.describir, npc.uid)) end
     if VozGeminiSituacion then agregar(partes, seguro(VozGeminiSituacion.describir, npc, player)) end
+    if reglas == REGLAS and VozGeminiAcciones then
+        agregar(partes, seguro(VozGeminiAcciones.describirOpciones, npc.opciones))
+    end
     agregar(partes, reglas)
     local texto = table.concat(partes, "\n\n")
     print("[VozGemini] Instrucciones para " .. npc.nombre .. ":\n" .. texto)
@@ -175,8 +178,19 @@ local function hablarPorSuCuenta(npc, linea, opciones, original)
     seguro(ProjectALife.Speech.face, npc.shell, player)
 
     local instrucciones = armarInstrucciones(objetivo, player, REGLAS_INICIATIVA)
-    local mensaje = "Ahora mismo le dices esto a la persona que tienes en frente: \"" .. linea .. "\"."
-        .. " Dilo tú, con tus propias palabras en español, en una frase corta y coherente con tu situación."
+    local hostilidad = VozGeminiSituacion and seguro(VozGeminiSituacion.hostilidad, npc, player)
+    local mensaje
+    if hostilidad then
+        mensaje = "Estás enfrentado a la persona que tienes en frente: es tu enemiga"
+            .. (hostilidad == "ataca" and " y la estás atacando ahora mismo" or "") .. "."
+            .. " Grítale algo agresivo DIRECTAMENTE a ella: una amenaza, un insulto o una orden intimidante"
+            .. " (que se rinda, que no tiene escapatoria, que la vas a matar). Una sola frase corta, con rabia."
+            .. " Como referencia, el juego quería que dijeras: \"" .. linea .. "\". Si esa frase era para tus"
+            .. " compañeros, ignórala y háblale a tu enemigo."
+    else
+        mensaje = "Ahora mismo le dices esto a la persona que tienes en frente: \"" .. linea .. "\"."
+            .. " Dilo tú, con tus propias palabras en español, en una frase corta y coherente con tu situación."
+    end
     if VozGemini_hablarPorSuCuenta(instrucciones, objetivo.voz, mensaje) then
         esperando = true
         hablante = objetivo.shell
@@ -229,6 +243,7 @@ Events.OnKeyPressed.Add(function(key)
     if key ~= TECLA or not grabando then return end
     grabando = false
     local player = getPlayer()
+    objetivo.opciones = VozGeminiAcciones and seguro(VozGeminiAcciones.opciones, objetivo, player) or {}
     local instrucciones = armarInstrucciones(objetivo, player, REGLAS)
     if VozGemini_enviarAGemini(instrucciones, objetivo.voz) then
         esperando = true
@@ -252,9 +267,10 @@ Events.OnTick.Add(function()
     -- ¿Gemini pidió pasarle algo al juego? Lo ejecutamos en A-Life y le contestamos
     local frase = VozGemini_siguienteAccion()
     if frase ~= nil then
+        local opcion = VozGemini_accionOpcion()
         local resultado, linea = "sin_efecto", ""
         if VozGeminiAcciones then
-            local ok, r, l = pcall(VozGeminiAcciones.ejecutar, objetivo, getPlayer(), frase)
+            local ok, r, l = pcall(VozGeminiAcciones.ejecutar, objetivo, getPlayer(), frase, opcion)
             if ok then resultado, linea = r, l end
         end
         VozGemini_responderAccion(resultado, linea)

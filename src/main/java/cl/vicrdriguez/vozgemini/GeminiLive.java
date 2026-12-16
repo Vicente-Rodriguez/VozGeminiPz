@@ -53,6 +53,12 @@ public class GeminiLive {
         JSONObject args = accionActual.optJSONObject("args");
         return args == null ? "" : args.optString("frase", "");
     }
+    // El código de la opción del menú que eligió Gemini (o "" si no eligió ninguna)
+    public static String accionOpcion() {
+        if (accionActual == null) return "";
+        JSONObject args = accionActual.optJSONObject("args");
+        return args == null ? "" : args.optString("opcion_menu", "");
+    }
 
     // Lua responde lo que decidió A-Life, y se lo mandamos a Gemini
     public static void responderAccion(String resultado, String linea) {
@@ -104,12 +110,13 @@ public class GeminiLive {
         return true;
     }
 
+
     // La función que Gemini puede llamar para pasarle al juego lo que dijo el jugador
     private static JSONArray herramientas() {
         JSONObject funcion = new JSONObject()
                 .put("name", "decir_en_el_juego")
                 .put("description", "Pasa al juego lo que el jugador te acaba de decir, para que se apliquen sus efectos "
-                        + "(presentarte, reputación, caminar juntos, unirse al grupo, comercio, órdenes). "
+                        + "(presentarte, reputación, caminar juntos, unirse al grupo, trabajos, órdenes). "
                         + "Llámala SIEMPRE una sola vez, antes de responder.")
                 .put("parameters", new JSONObject()
                         .put("type", "OBJECT")
@@ -119,7 +126,13 @@ public class GeminiLive {
                                         .put("description", "Lo que dijo el jugador, reescrito como una frase corta y simple "
                                                 + "en inglés, como la escribiría en un chat. Ejemplos: 'what is your name', "
                                                 + "'walk with me', 'can i join your group', 'go away', 'you are an idiot', "
-                                                + "'thanks', 'yes', 'no'.")))
+                                                + "'thanks', 'yes', 'no'."))
+                                .put("opcion_menu", new JSONObject()
+                                        .put("type", "STRING")
+                                        .put("description", "Si lo que pidió el jugador coincide con una de las OPCIONES ESPECIALES "
+                                                + "listadas en tus instrucciones (trabajos, misiones, encargos, órdenes, reportes), "
+                                                + "el código de esa opción, por ejemplo 'TK_WORK_MAN'. Si no coincide con ninguna, "
+                                                + "déjalo vacío.")))
                         .put("required", new JSONArray().put("frase")));
         return new JSONArray().put(new JSONObject().put("functionDeclarations", new JSONArray().put(funcion)));
     }
