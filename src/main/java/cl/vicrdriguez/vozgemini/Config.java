@@ -18,4 +18,22 @@ public class Config {
         String key = p.getProperty("apiKey", "").trim();
         return key.isEmpty() ? null : key;
     }
+
+    public static void crearPlantillaSiFalta() {
+        if (ARCHIVO.exists()) return;
+        try {
+            CARPETA.mkdirs();
+            String plantilla = """
+                # Configuración de Voz Gemini
+                # 1. Crea tu API key gratis en https://aistudio.google.com/
+                # 2. Pégala después del signo =, sin espacios ni comillas
+                # 3. Guarda el archivo. No hace falta reiniciar el juego.
+                apiKey=
+                """;
+            java.nio.file.Files.writeString(ARCHIVO.toPath(), plantilla, StandardCharsets.UTF_8);
+            System.out.println("[VozGemini] Plantilla de configuracion creada en " + ARCHIVO);
+        } catch (IOException e) {
+            System.out.println("[VozGemini] No se pudo crear " + ARCHIVO + ": " + e);
+        }
+    }
 }

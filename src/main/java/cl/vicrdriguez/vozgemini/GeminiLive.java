@@ -51,7 +51,7 @@ public class GeminiLive {
 
     private static String turno(byte[] audio, String instrucciones) throws Exception {
         String key = Config.apiKey();
-        if (key == null) return "(falta la API key en " + Config.ARCHIVO + ")";
+        if (key == null) return "(Pega tu API key en Zomboid/VozGemini/config.properties)";
 
         Oyente oyente = new Oyente();
         WebSocket ws = HttpClient.newHttpClient()

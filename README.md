@@ -1,22 +1,22 @@
-# 🎙️ Voz Gemini — Habla por voz con la IA en Project Zomboid
+# Voz Gemini: habla por voz con la IA en Project Zomboid
 
 Mod para **Project Zomboid (Build 42)** que te permite **conversar por voz** con Google Gemini dentro del juego: mantienes una tecla, hablas por tu micrófono y te responden con **voz real** y un globo de texto sobre el personaje.
 
-> 🚧 **En desarrollo.** Próximo objetivo: conversar con los NPCs de **Project A-Life**, cada uno con su propia personalidad, facción y voz.
+> **En desarrollo.** Próximo objetivo: conversar con los NPCs de **Project A-Life**, cada uno con su propia personalidad, facción y voz.
 
-<!-- 🎬 Aquí va un GIF o video de demo -->
+<!-- Aquí va un GIF o video de demo -->
 
 ---
 
-## ✨ Qué hace
+## Qué hace
 
 - **Push-to-talk:** mantén **K**, habla y suelta.
 - Graba el micrófono desde Java (PCM 16 kHz, mono) **en un hilo aparte**, sin congelar el juego.
 - Envía el audio a la **Gemini Live API** por WebSocket y **reproduce la respuesta en voz a medida que llega** (PCM 24 kHz).
 - Muestra la **transcripción** de la respuesta en el globo de diálogo del personaje.
-- La API key se lee desde un archivo **fuera del mod**: nunca queda en el código ni en el repositorio.
+- La API key se guarda en un archivo **fuera del mod** que el propio mod crea la primera vez: nunca queda en el código ni en el repositorio.
 
-## 🧠 Cómo funciona
+## Cómo funciona
 
 Lua (el lenguaje de mods de Zomboid) no puede usar el micrófono ni conectarse a internet. Java sí. Con **ZombieBuddy** se exponen funciones Java a Lua, y así cada lenguaje hace lo que mejor sabe:
 
@@ -43,7 +43,7 @@ sequenceDiagram
     Lua->>Jugador: Globo de diálogo
 ```
 
-## 🛠️ Tecnologías
+## Tecnologías
 
 | Área | Herramienta |
 |---|---|
@@ -54,7 +54,7 @@ sequenceDiagram
 | Audio | `javax.sound.sampled` |
 | Red / JSON | `java.net.http.WebSocket`, `org.json` |
 
-## 📁 Estructura del proyecto
+## Estructura del proyecto
 
 ```
 VozGeminiPz/
@@ -64,7 +64,7 @@ VozGeminiPz/
 │   ├── Grabadora.java      # Captura del micrófono (push-to-talk)
 │   ├── GeminiLive.java     # Conexión WebSocket con Gemini Live
 │   ├── Reproductor.java    # Reproduce la voz de la respuesta
-│   └── Config.java         # Lee la API key desde config.properties
+│   └── Config.java         # Crea la plantilla de config.properties y lee la API key
 ├── mod/VozGemini/          # Carpeta del mod tal como va en Zomboid/mods
 │   ├── common/
 │   └── 42/
@@ -74,7 +74,7 @@ VozGeminiPz/
 └── build.gradle            # Compila e instala el mod (tarea instalarMod)
 ```
 
-## 📦 Instalación (jugadores)
+## Instalación (jugadores)
 
 **Requisitos**
 - Project Zomboid **Build 42**
@@ -83,14 +83,17 @@ VozGeminiPz/
 
 **Pasos**
 1. Copia la carpeta `mod/VozGemini` a `%USERPROFILE%\Zomboid\mods\`, con el `VozGemini.jar` compilado en `42/media/java/`.
-2. Crea el archivo `%USERPROFILE%\Zomboid\VozGemini\config.properties` con tu key:
+2. En el juego, activa **ZombieBuddy** y **Voz Gemini** en el menú de Mods. ZombieBuddy te pedirá aprobar el mod Java.
+3. La primera vez que carga, el mod crea el archivo `%USERPROFILE%\Zomboid\VozGemini\config.properties` con las instrucciones. Ábrelo y pega tu key después del `=`:
    ```properties
    apiKey=TU_API_KEY
    ```
-3. En el juego, activa **ZombieBuddy** y **Voz Gemini** en el menú de Mods. ZombieBuddy te pedirá aprobar el mod Java.
-4. Entra a una partida, **mantén K**, habla y suelta.
+   No hace falta reiniciar el juego: el mod lee el archivo cada vez que hablas.
+4. Entra a una partida, **mantén K**, habla y suelta. Si falta la key, el mismo globo de diálogo te dice dónde ponerla.
 
-## 👨‍💻 Compilar (desarrollo)
+El archivo de configuración queda fuera de la carpeta del mod a propósito: así no se borra cuando el mod se actualiza desde el Workshop.
+
+## Compilar (desarrollo)
 
 Necesitas **JDK 25** y Project Zomboid instalado en la ruta por defecto de Steam (si está en otra, cambia las rutas `compileOnly` en `build.gradle`).
 
@@ -100,7 +103,7 @@ Necesitas **JDK 25** y Project Zomboid instalado en la ruta por defecto de Steam
 
 Compila el `.jar` y lo copia automáticamente a `%USERPROFILE%\Zomboid\mods\VozGemini\42\media\java\`.
 
-## 🗺️ Roadmap
+## Roadmap
 
 - [x] Puente Java ↔ Lua con ZombieBuddy
 - [x] Grabación de micrófono push-to-talk
@@ -111,19 +114,19 @@ Compila el `.jar` y lo copia automáticamente a `%USERPROFILE%\Zomboid\mods\VozG
 - [ ] Sesión persistente para responder más rápido
 - [ ] Publicación en Steam Workshop
 
-## ⚠️ Notas
+## Notas
 
 - Cada jugador usa **su propia API key** y su propia cuota de Gemini.
 - Los mods Java tienen acceso completo al computador; por eso el código es abierto, para que puedas revisarlo.
 - Por ahora la voz sale directamente por tus parlantes (no tiene volumen por distancia dentro del juego).
 
-## 🙏 Créditos
+## Créditos
 
 - [ZombieBuddy](https://github.com/zed-0xff/ZombieBuddy), de Zed: framework que hace posibles los mods Java.
 - Project A-Life: mod de NPCs con el que se integrará este proyecto.
 - Google Gemini Live API.
 - Project Zomboid, de The Indie Stone.
 
-## 👤 Autor
+## Autor
 
 **Vicente Rodríguez Espinoza** · [GitHub](https://github.com/Vicente-Rodriguez)
