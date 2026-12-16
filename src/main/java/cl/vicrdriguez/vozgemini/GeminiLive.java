@@ -14,6 +14,7 @@ import java.util.Base64;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
@@ -22,6 +23,11 @@ public class GeminiLive {
     private static final String MODELO = "models/gemini-3.8-live";
     private static final String URL =
             "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=";
+    // Versión v1alpha: necesaria para el "diálogo afectivo" (la voz se adapta a tus emociones)
+    private static final String URL_AFECTIVO =
+            "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContent?key=";
+    // Si la API lo rechaza, lo desactivamos solo y seguimos sin él hasta reiniciar el juego
+    private static volatile boolean afectivo = true;
     private static final HttpClient CLIENTE = HttpClient.newHttpClient(); // uno solo para todas las conversaciones
 
     private static volatile String respuesta = null;   // lo que respondió el NPC
@@ -162,20 +168,22 @@ public class GeminiLive {
         Oyente oyente = new Oyente();
         WebSocket ws = CLIENTE
                 .newWebSocketBuilder()
-                .buildAsync(URI.create(URL + key), oyente)
+                .buildAsync(URI.create((afectivo ? URL_AFECTIVO : URL) + key), oyente)
                 .get(10, TimeUnit.SECONDS);
         acciones.clear();
         conexion = ws;
         ultimaLineaJuego = null;
 
         // 1) Configuración: modelo, voz, personalidad y transcripción
+        JSONObject generacion = new JSONObject()
+                .put("responseModalities", new JSONArray().put("AUDIO"))
+                .put("speechConfig", new JSONObject()
+                        .put("voiceConfig", new JSONObject()
+                                .put("prebuiltVoiceConfig", new JSONObject().put("voiceName", voz))));
+        if (afectivo) generacion.put("enableAffectiveDialog", true);
         JSONObject setup = new JSONObject()
                 .put("model", MODELO)
-                .put("generationConfig", new JSONObject()
-                        .put("responseModalities", new JSONArray().put("AUDIO"))
-                        .put("speechConfig", new JSONObject()
-                                .put("voiceConfig", new JSONObject()
-                                        .put("prebuiltVoiceConfig", new JSONObject().put("voiceName", voz)))))
+                .put("generationConfig", generacion)
                 .put("systemInstruction", new JSONObject()
                         .put("parts", new JSONArray().put(new JSONObject().put("text", instrucciones))))
                 .put("inputAudioTranscription", new JSONObject())
@@ -185,7 +193,18 @@ public class GeminiLive {
         // La función del juego solo tiene sentido cuando el jugador habla
         if (audio != null) setup.put("tools", herramientas());
         ws.sendText(new JSONObject().put("setup", setup).toString(), true).join();
-        oyente.setupListo.get(10, TimeUnit.SECONDS);
+        try {
+            oyente.setupListo.get(10, TimeUnit.SECONDS);
+        } catch (ExecutionException e) {
+            // Si la API no acepta el diálogo afectivo, lo apagamos y reintentamos una vez sin él
+            if (afectivo) {
+                afectivo = false;
+                System.out.println("[VozGemini] Dialogo afectivo no disponible (" + e.getCause()
+                        + "). Sigo sin el.");
+                return turno(audio, mensaje, instrucciones, voz);
+            }
+            throw e;
+        }
 
         if (audio != null) {
             // 2a) El jugador habla: "empiezo a hablar", trozos de audio, "terminé"

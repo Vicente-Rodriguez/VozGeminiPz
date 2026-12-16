@@ -37,7 +37,8 @@ local REGLAS_BASE = "\n- Responde siempre en español, en primera persona, como 
     .. " \"¿en qué te puedo ayudar?\" o \"claro, con gusto\". Puedes ser seco, dudar o cambiar de tema."
     .. "\n- Una o dos frases cortas. No narres acciones ni describas lo que haces."
     .. "\n- No repitas la pregunta de la persona ni le resumas lo que dijo."
-    .. "\n- Tu tono de voz debe notar cómo te sientes: miedo, rabia, cansancio, alivio o desconfianza."
+    .. "\n- Tu tono de voz SIEMPRE tiene emoción (miedo, rabia, cansancio, alivio, desconfianza, alegría):"
+    .. " sigue la sección CÓMO SUENA TU VOZ AHORA."
     .. "\n- Si te nace, hazle una pregunta de vuelta (quién es, de dónde viene, si vio algo raro),"
     .. " como haría alguien curioso."
     .. "\n- Habla de tu vida y tu personalidad cuando venga al caso, pero sin contarle todo a un desconocido."
@@ -231,6 +232,8 @@ local function armarInstrucciones(npc, player, reglas)
         agregar(partes, seguro(VozGeminiAcciones.describirOpciones, npc.opciones))
     end
     agregar(partes, reglas)
+    -- La dirección de voz va al final: lo último que lee el modelo es lo que más respeta
+    if VozGeminiEmocion then agregar(partes, seguro(VozGeminiEmocion.describir, npc, player)) end
     local texto = table.concat(partes, "\n\n")
     print("[VozGemini] Instrucciones para " .. npc.nombre .. ":\n" .. texto)
     return texto

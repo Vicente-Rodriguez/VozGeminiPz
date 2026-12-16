@@ -132,6 +132,11 @@ local function tensionActual(uid)
 end
 
 -- Suma tensión y decide: nil (nada), "arma" (te apunta) u "hostil" (te ataca)
+-- Tensión actual con este NPC (para la voz)
+function C.tension(uid)
+    return tensionActual(uid)
+end
+
 function C.subirTension(npc, player, cuanto, amenazo)
     local record = registroDe(npc)
     if esCompanero(record) then return nil end
