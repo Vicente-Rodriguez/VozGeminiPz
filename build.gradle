@@ -1,0 +1,34 @@
+plugins {
+    id 'java'
+}
+
+group = 'org.example'
+version = '1.0-SNAPSHOT'
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    testImplementation platform('org.junit:junit-bom:6.0.0')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    compileOnly files('C:/Program Files (x86)/Steam/steamapps/common/ProjectZomboid/projectzomboid.jar')
+    compileOnly files('C:/Program Files (x86)/Steam/steamapps/common/ProjectZomboid/ZombieBuddy.jar')
+    // Lectura de clase Zomboid y ZombieBuddy para poder compilar
+}
+
+test {
+    useJUnitPlatform()
+}
+
+jar{
+    archiveFileName = 'VozGemini.jar'
+}
+
+//Tarea de gradle > Permite compilar cada vez que se modifica el mod , asi no se tiene que hacer manual
+tasks.register('instalarMod', Copy) {
+    dependsOn jar
+    from jar
+    into "${System.getProperty('user.home')}/Zomboid/mods/VozGemini/42/media/java"
+}
