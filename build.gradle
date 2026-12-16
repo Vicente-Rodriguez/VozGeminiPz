@@ -29,6 +29,7 @@ jar{
 //Tarea de gradle > Permite compilar cada vez que se modifica el mod , asi no se tiene que hacer manual
 tasks.register('instalarMod', Copy) {
     dependsOn jar
-    from jar
-    into "${System.getProperty('user.home')}/Zomboid/mods/VozGemini/42/media/java"
+    into "${System.getProperty('user.home')}/Zomboid/mods/VozGemini"
+    from('mod/VozGemini') { exclude '**/*.jar', '**/.gitkeep' }
+    from(jar) { into '42/media/java' }
 }

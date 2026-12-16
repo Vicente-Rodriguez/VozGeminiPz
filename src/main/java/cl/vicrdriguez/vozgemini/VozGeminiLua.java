@@ -41,16 +41,43 @@ public class VozGeminiLua {
     }
 
     @LuaMethod(name = "VozGemini_enviarAGemini", global = true)
-    public static boolean enviarAGemini() {
+    public static boolean enviarAGemini(String instrucciones, String voz) {
         byte[] audio = Grabadora.detener();
         if (audio.length < 16000) return false; // menos de medio segundo
-        return GeminiLive.conversar(audio,
-                "Eres un sobreviviente del apocalipsis zombie en Kentucky, 1993. "
-                        + "Responde siempre en español, con una o dos frases cortas.");
+        return GeminiLive.conversar(audio, instrucciones, voz);
     }
 
     @LuaMethod(name = "VozGemini_obtenerRespuesta", global = true)
     public static String obtenerRespuesta() {
         return GeminiLive.tomarRespuesta();
+    }
+
+    @LuaMethod(name = "VozGemini_obtenerLoQueDijo", global = true)
+    public static String obtenerLoQueDijo() {
+        return GeminiLive.tomarLoQueDijo();
+    }
+
+    @LuaMethod(name = "VozGemini_posicion", global = true)
+    public static void posicion(double volumen, double paneo) {
+        Reproductor.posicion((float) volumen, (float) paneo);
+    }
+
+    @LuaMethod(name = "VozGemini_estaHablando", global = true)
+    public static boolean estaHablando() {
+        return Reproductor.estaSonando();
+    }
+
+    @LuaMethod(name = "VozGemini_siguienteAccion", global = true)
+    public static String siguienteAccion() {
+        return GeminiLive.siguienteAccion();
+    }
+
+    @LuaMethod(name = "VozGemini_responderAccion", global = true)
+    public static void responderAccion(String resultado, String linea) {
+        GeminiLive.responderAccion(resultado, linea);
+    }
+    @LuaMethod(name = "VozGemini_hablarPorSuCuenta", global = true)
+    public static boolean hablarPorSuCuenta(String instrucciones, String voz, String mensaje) {
+        return GeminiLive.conversarTexto(mensaje, instrucciones, voz);
     }
 }
