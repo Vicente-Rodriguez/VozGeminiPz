@@ -6,6 +6,9 @@ local ESPERA_POR_NPC = 60000   -- el mismo NPC, máximo una vez por minuto
 local ESPERA_GLOBAL  = 15000   -- entre todos, máximo una vez cada 15 segundos
 local DISTANCIA_MAX  = 8       -- casillas
 
+-- Si los NPCs pueden decir garabatos (pon false si no quieres)
+local GROSERIAS = true
+
 -- Sesión de conversación: cuánto tiempo se queda el NPC contigo
 local SESION_MS   = 20000      -- sigue esperándote 20 s después de la última frase
 local RETENER_MS  = 6000       -- cada renovación lo retiene 6 s
@@ -36,15 +39,26 @@ local REGLAS_BASE = "\n- Responde siempre en español, en primera persona, como 
     .. "\n- No repitas la pregunta de la persona ni le resumas lo que dijo."
     .. "\n- Tu tono de voz debe notar cómo te sientes: miedo, rabia, cansancio, alivio o desconfianza."
     .. "\n- Si te nace, hazle una pregunta de vuelta (quién es, de dónde viene, si vio algo raro),"
-    .. " como haría alguien curioso o desconfiado."
+    .. " como haría alguien curioso."
     .. "\n- Habla de tu vida y tu personalidad cuando venga al caso, pero sin contarle todo a un desconocido."
+    .. "\n- Cuánto confías en esta persona depende de tu opinión de ella y de cómo te ha tratado:"
+    .. " si te cae bien, hablas con confianza; si no la conoces, con cautela; si te hizo daño, con hostilidad."
     .. "\n- No inventes nada que contradiga lo que sabes de tu vida, tu grupo o tus recuerdos."
     .. " Si no sabes algo, responde de forma vaga o evasiva."
     .. "\n\nEJEMPLOS DE CÓMO HABLAR:"
-    .. "\n- Mal: \"Hola, soy Mike. ¿En qué puedo ayudarte?\"  Bien: \"¿Y tú quién eres? No te acerques tanto.\""
+    .. "\n- Mal: \"Hola, soy Mike. ¿En qué puedo ayudarte?\"  Bien: \"Hey. Hace días que no veía a nadie vivo por aquí.\""
     .. "\n- Mal: \"Estoy ocupado en este momento.\"  Bien: \"¡Ahora no! ¡Vienen tres por tu derecha!\""
     .. "\n- Mal: \"No tengo información sobre eso.\"  Bien: \"Ni idea. Y aunque supiera, no te conozco.\""
     .. "\n- Mal: \"Antes del brote yo era profesor.\"  Bien: \"Antes corregía pruebas... ahora cuento balas.\""
+
+-- Groserías: va ANTES de REGLAS y REGLAS_INICIATIVA, porque esas copian REGLAS_BASE al crearse
+if GROSERIAS then
+    REGLAS_BASE = REGLAS_BASE
+        .. "\n- Puedes decir garabatos y groserías cuando tu personaje lo haría de verdad: con rabia, miedo,"
+        .. " dolor o en combate. Mientras más rudo sea tu personaje (saqueador, pandillero, ex recluso),"
+        .. " más groserías usa; alguien tranquilo o asustado usa pocas."
+        .. "\n- Nunca insultes por raza, religión, origen, género u orientación sexual."
+end
 
 -- Cuando el jugador te habla
 local REGLAS = "REGLAS:"
@@ -54,11 +68,16 @@ local REGLAS = "REGLAS:"
     .. " con eso, dicha con tus propias palabras. Nunca menciones el juego ni la función."
     .. "\n- Si el resultado es 'busy', estás demasiado ocupado para conversar: responde corto y concreto"
     .. " con lo que estás haciendo según tu SITUACIÓN (contra qué peleas, por dónde, qué defiendes)."
+    .. "\n- Si 'lo_que_diria_el_juego' empieza con un texto entre paréntesis (por ejemplo, que te insultó o"
+    .. " te amenazó), es cómo te afectó lo que te dijo: reacciona a eso con tu personalidad (enojo, miedo, desprecio)."
     .. REGLAS_BASE
 
 -- Cuando tú le hablas primero al jugador
 local REGLAS_INICIATIVA = "REGLAS:"
-    .. "\n- Tú empiezas a hablarle a esta persona. Di lo que te indica el mensaje, con tus propias palabras."
+    .. "\n- Tú empiezas a hablarle a esta persona. El mensaje te dice la intención, no las palabras exactas."
+    .. "\n- Mira tus conversaciones anteriores con ella: NO repitas lo mismo que ya le dijiste."
+    .. " Si ya le advertiste y sigue cerca sin hacerte nada, cambia: pregúntale qué quiere, relájate un poco,"
+    .. " o sube el tono si de verdad te parece una amenaza."
     .. "\n- Nunca menciones el juego ni el mensaje."
     .. REGLAS_BASE
 
@@ -67,6 +86,7 @@ local esperando = false
 local objetivo = nil   -- el NPC con quien estamos hablando
 local hablante = nil   -- el NPC cuya voz está sonando (para el sonido 3D)
 local sesion = nil     -- el NPC que está retenido conversando contigo
+local sayOriginal = nil -- el "hablar" original de A-Life (para respaldo)
 local ultimaVezNPC = {}
 local ultimaVezGlobal = 0
 
@@ -252,7 +272,7 @@ local function quiereHablar(shell, texto, opciones)
 end
 
 -- El NPC te habla primero: Gemini dice con su voz lo que A-Life decidió
-local function hablarPorSuCuenta(npc, linea, opciones, original)
+local function hablarPorSuCuenta(npc, linea, opciones, original, mensajeForzado)
     local player = getPlayer()
     objetivo = prepararNPC(npc)
     objetivo.iniciativa = true
@@ -262,7 +282,9 @@ local function hablarPorSuCuenta(npc, linea, opciones, original)
     local instrucciones = armarInstrucciones(objetivo, player, REGLAS_INICIATIVA)
     local hostilidad = VozGeminiSituacion and seguro(VozGeminiSituacion.hostilidad, npc, player)
     local mensaje
-    if hostilidad then
+    if mensajeForzado then
+        mensaje = mensajeForzado
+    elseif hostilidad then
         mensaje = "Estás enfrentado a la persona que tienes en frente: es tu enemiga"
             .. (hostilidad == "ataca" and " y la estás atacando ahora mismo" or "") .. "."
             .. " Grítale algo agresivo DIRECTAMENTE a ella: una amenaza, un insulto o una orden intimidante"
@@ -270,15 +292,23 @@ local function hablarPorSuCuenta(npc, linea, opciones, original)
             .. " Como referencia, el juego quería que dijeras: \"" .. linea .. "\". Si esa frase era para tus"
             .. " compañeros, ignórala y háblale a tu enemigo."
     else
-        mensaje = "Ahora mismo le dices esto a la persona que tienes en frente: \"" .. linea .. "\"."
-            .. " Dilo tú, con tus propias palabras en español, en una frase corta y coherente con tu situación."
+        mensaje = "El juego sugiere que ahora le digas algo con esta intención: \"" .. linea .. "\"."
+            .. " Adáptalo a tu opinión de esta persona y a qué tan cerca está: no lo sigas al pie de la letra."
+            .. " Si ya está cerca y no te ha hecho nada, no le pidas que retroceda."
+            .. " Dilo con tus propias palabras en español, en una frase corta."
     end
     if VozGemini_hablarPorSuCuenta(instrucciones, objetivo.voz, mensaje) then
         esperando = true
         hablante = objetivo.shell
         if VozGeminiSonido3D then seguro(VozGeminiSonido3D.actualizar, hablante) end
-        -- Si no es enemigo, se queda un rato para que puedas responderle
-        if not hostilidad then abrirSesion(objetivo, player) end
+        -- Si es una advertencia ("no te acerques"), vigilamos si le haces caso
+        if not mensajeForzado and not hostilidad and VozGeminiConsecuencias
+                and seguro(VozGeminiConsecuencias.esAdvertencia, linea) then
+            seguro(VozGeminiConsecuencias.anotarAdvertencia, objetivo, player, linea)
+        -- Si no es enemigo ni te está advirtiendo, se queda un rato para que puedas responderle
+        elseif not mensajeForzado and not hostilidad then
+            abrirSesion(objetivo, player)
+        end
         return true
     end
     objetivo = nil
@@ -290,7 +320,15 @@ local function instalarIniciativa()
     local speech = ProjectALife and ProjectALife.Speech
     if not speech or speech.vozGeminiIniciativa then return end
     local original = speech.say
+    sayOriginal = original
     speech.say = function(shell, texto, opciones)
+        -- Si ya estás conversando con este NPC, sus frases automáticas no interrumpen
+        local player = getPlayer()
+        if sesion and sesion.shell == shell and player and type(opciones) == "table" and opciones.face == player then
+            local hostil = VozGeminiSituacion and seguro(VozGeminiSituacion.hostilidad, sesion, player)
+            if not hostil then return true end
+        end
+
         local ok, npc = pcall(quiereHablar, shell, texto, opciones)
         if ok and npc then
             local ok2, tomado = pcall(hablarPorSuCuenta, npc, texto, opciones, original)
@@ -363,15 +401,25 @@ Events.OnTick.Add(function()
         if not esperando and not VozGemini_estaHablando() then hablante = nil end
     end
 
+    -- ¿Ignoraste una advertencia? Sube de nivel y te lo dice (aunque esté en pausa de cooldown)
+    if not grabando and not esperando and player and VozGeminiConsecuencias and sayOriginal then
+        local a = seguro(VozGeminiConsecuencias.revisar, player, sesion and sesion.uid)
+        if a then
+            local mensaje = VozGeminiConsecuencias.mensaje(a)
+            pcall(hablarPorSuCuenta, a.npc, a.linea or "Stay back!", nil, sayOriginal, mensaje)
+        end
+    end
+
     if not esperando then return end
 
     -- ¿Gemini pidió pasarle algo al juego? Lo ejecutamos en A-Life y le contestamos
     local frase = VozGemini_siguienteAccion()
     if frase ~= nil then
         local opcion = VozGemini_accionOpcion()
+        local tono = VozGemini_accionTono()
         local resultado, linea = "sin_efecto", ""
         if VozGeminiAcciones then
-            local ok, r, l = pcall(VozGeminiAcciones.ejecutar, objetivo, player, frase, opcion)
+            local ok, r, l = pcall(VozGeminiAcciones.ejecutar, objetivo, player, frase, opcion, tono)
             if ok then resultado, linea = r, l end
         end
         VozGemini_responderAccion(resultado, linea)

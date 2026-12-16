@@ -78,7 +78,7 @@ function S.estadoNPC(npc, player, lineas)
 end
 
 -- Lo que está haciendo el jugador
-function S.estadoJugador(player, lineas)
+function S.estadoJugador(player, lineas, shell)
     local arma = player:getPrimaryHandItem()
     if arma and instanceof(arma, "HandWeapon") then
         local nombre = arma:getDisplayName()
@@ -93,6 +93,18 @@ function S.estadoJugador(player, lineas)
         table.insert(lineas, "El desconocido está sangrando.")
     elseif cuerpo:getOverallBodyHealth() < 60 then
         table.insert(lineas, "El desconocido se ve herido.")
+    end
+
+    if shell then
+        local dx, dy = shell:getX() - player:getX(), shell:getY() - player:getY()
+        local metros = math.floor(math.sqrt(dx * dx + dy * dy) + 0.5)
+        if metros <= 1 then
+            table.insert(lineas, "La persona está pegada a ti, a menos de un metro.")
+        elseif metros <= 3 then
+            table.insert(lineas, "La persona está cerca de ti, a unos " .. metros .. " metros.")
+        else
+            table.insert(lineas, "La persona está a unos " .. metros .. " metros de ti.")
+        end
     end
 end
 
@@ -127,10 +139,10 @@ function S.ambiente(shell, lineas)
 end
 
 -- Junta todo en un texto para Gemini
-function S.describir(npc, player)
+function     .. "\n- Mal: \"Hola, soy Mike. ¿En qué puedo ayudarte?\"  Bien: \"Hey. Hace días que no veía a nadie vivo por aquí.\""(npc, player)
     local lineas = {}
     seguro(S.estadoNPC, npc, player, lineas)
-    seguro(S.estadoJugador, player, lineas)
+    seguro(S.estadoJugador, player, lineas, npc.shell)
     seguro(S.ambiente, npc.shell, lineas)
 
     local texto = "SITUACIÓN EN ESTE MOMENTO:\n- " .. table.concat(lineas, "\n- ")

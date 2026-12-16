@@ -80,6 +80,11 @@ public class VozGeminiLua {
     public static boolean hablarPorSuCuenta(String instrucciones, String voz, String mensaje) {
         return GeminiLive.conversarTexto(mensaje, instrucciones, voz);
     }
+    @LuaMethod(name = "VozGemini_accionTono", global = true)
+    public static String accionTono() {
+        return GeminiLive.accionTono();
+    }
+
     @LuaMethod(name = "VozGemini_accionOpcion", global = true)
     public static String accionOpcion() {
         return GeminiLive.accionOpcion();

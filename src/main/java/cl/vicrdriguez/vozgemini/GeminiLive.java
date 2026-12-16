@@ -53,6 +53,13 @@ public class GeminiLive {
         JSONObject args = accionActual.optJSONObject("args");
         return args == null ? "" : args.optString("frase", "");
     }
+    // Cómo le habló el jugador al NPC según Gemini (amable, neutral, grosero, insulto, amenaza)
+    public static String accionTono() {
+        if (accionActual == null) return "neutral";
+        JSONObject args = accionActual.optJSONObject("args");
+        return args == null ? "neutral" : args.optString("tono", "neutral");
+    }
+
     // El código de la opción del menú que eligió Gemini (o "" si no eligió ninguna)
     public static String accionOpcion() {
         if (accionActual == null) return "";
@@ -132,8 +139,16 @@ public class GeminiLive {
                                         .put("description", "Si lo que pidió el jugador coincide con una de las OPCIONES ESPECIALES "
                                                 + "listadas en tus instrucciones (trabajos, misiones, encargos, órdenes, reportes), "
                                                 + "el código de esa opción, por ejemplo 'TK_WORK_MAN'. Si no coincide con ninguna, "
-                                                + "déjalo vacío.")))
-                        .put("required", new JSONArray().put("frase")));
+                                                + "déjalo vacío."))
+                                .put("tono", new JSONObject()
+                                        .put("type", "STRING")
+                                        .put("enum", new JSONArray().put("amable").put("neutral").put("grosero")
+                                                .put("insulto").put("amenaza"))
+                                        .put("description", "Cómo te habló el jugador A TI: 'amable', 'neutral', "
+                                                + "'grosero' (descortés o despectivo), 'insulto' (te ofendió con "
+                                                + "insultos) o 'amenaza' (amenazó con hacerte daño). Si solo dijo "
+                                                + "garabatos al aire, sin ser contra ti, es 'neutral'.")))
+                        .put("required", new JSONArray().put("frase").put("tono")));
         return new JSONArray().put(new JSONObject().put("functionDeclarations", new JSONArray().put(funcion)));
     }
 
