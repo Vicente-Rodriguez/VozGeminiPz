@@ -17,10 +17,27 @@ local function esZombieReal(z)
     return uid == nil
 end
 
--- Cuenta zombies a menos de 10 casillas, y los que lo están atacando
+-- Dirección de un punto respecto a donde mira el jugador
+local function direccionDesdeJugador(player, x, y)
+    local dx, dy = x - player:getX(), y - player:getY()
+    local largo = math.sqrt(dx * dx + dy * dy)
+    if largo < 1 then return "aquí mismo, encima de ustedes" end
+    dx, dy = dx / largo, dy / largo
+    local fx, fy = 0, 1
+    local frente = seguro(player.getForwardDirection, player)
+    if frente then fx, fy = frente:getX(), frente:getY() end
+    local adelante = fx * dx + fy * dy
+    local lado = fx * dy - fy * dx
+    if adelante > 0.7 then return "delante del jugador"
+    elseif adelante < -0.7 then return "detrás del jugador"
+    elseif lado > 0 then return "a la derecha del jugador"
+    else return "a la izquierda del jugador" end
+end
+
+-- Cuenta zombies a menos de 10 casillas, los que lo atacan, y dónde está el grupo
 function S.zombies(shell)
     local lista = getCell():getZombieList()
-    local cerca, atacando = 0, 0
+    local cerca, atacando, sx, sy = 0, 0, 0, 0
     local x, y, piso = shell:getX(), shell:getY(), math.floor(shell:getZ())
     for i = 0, lista:size() - 1 do
         local z = lista:get(i)
@@ -28,11 +45,102 @@ function S.zombies(shell)
             local d2 = (z:getX() - x) ^ 2 + (z:getY() - y) ^ 2
             if d2 <= 100 and esZombieReal(z) then
                 cerca = cerca + 1
+                sx, sy = sx + z:getX(), sy + z:getY()
                 if d2 <= 2.25 and z:getTarget() == shell then atacando = atacando + 1 end
             end
         end
     end
-    return cerca, atacando
+    if cerca > 0 then return cerca, atacando, sx / cerca, sy / cerca end
+    return 0, 0, nil, nil
+end
+
+-- ¿Este NPC es enemigo del jugador? Devuelve "ataca", "hostil" o nil
+function S.hostilidad(npc, player)
+    local shell = npc.shell
+    if seguro(shell.getTarget, shell) == player then return "ataca" end
+    if seguro(ProjectALife.Relations.hostileToPlayer, npc.record, player) == true then return "hostil" end
+    local postura = seguro(ProjectALife.Talk.stance, npc.record, player)
+        or seguro(ProjectALife.Relations.playerStance, npc.record, player)
+    if postura == "hostile" then return "hostil" end
+    if seguro(ProjectALife.TalkPrompt.hostileHint, npc.record, player, shell) == true then return "hostil" end
+    return nil
+end
+
+-- ¿Contra qué está peleando? Devuelve el tipo, el nombre de la facción (si es gente) y el objetivo
+local function contraQuien(shell, player)
+    local objetivo = seguro(shell.getTarget, shell)
+    if not objetivo then return nil end
+    if objetivo == player then return "jugador", nil, objetivo end
+    local uid = seguro(ProjectALife.Speech.variable, objetivo, "ALifeUID")
+    if uid then
+        local rec = seguro(ProjectALife.TalkMenu.recordFor, tostring(uid))
+        local faccion = rec and seguro(ProjectALife.Catalog.faction, rec.factionId)
+        local nombre = faccion and faccion.general and faccion.general.name
+        return "gente", nombre, objetivo
+    end
+    if instanceof(objetivo, "IsoZombie") then return "zombies", nil, objetivo end
+    if instanceof(objetivo, "IsoPlayer") then return "otro sobreviviente", nil, objetivo end
+    return nil
+end
+
+-- Lo que A-Life dice que el NPC está haciendo en concreto
+local TAREAS = {
+    fortify_opening = "Estás reforzando una entrada para que no entren zombies.",
+    boarding_window = "Estás tapiando una ventana.",
+    deposit_supplies = "Estás guardando los suministros que juntaron.",
+    rest_after_scavenge = "Estás descansando después de salir a buscar suministros.",
+    haven_arrived = "Acabas de llegar a tu refugio.",
+    stand_ground = "Estás aguantando tu posición, no piensas retroceder.",
+    sniper_hold = "Estás cubriendo la zona desde una posición elevada, como francotirador.",
+    hold_pressure = "Estás presionando a un enemigo, sin dejarlo avanzar.",
+    search_post = "Estás revisando un puesto.",
+    standoff_hold = "Estás en un enfrentamiento tenso, sin bajar el arma.",
+    standoff_post = "Estás en un enfrentamiento tenso, sin bajar el arma.",
+    stack_hold = "Estás preparado con tu grupo para entrar a un edificio.",
+    wait_for_scavenge_crew = "Estás esperando a que tu grupo vuelva de buscar suministros.",
+    treat_groupmate = "Estás curando a un compañero herido.",
+    radio_call = "Estás hablando por radio con tu gente.",
+    warming = "Estás tratando de calentarte, tienes frío.",
+}
+
+-- Si está ocupado: en qué, contra qué y por dónde
+function S.ocupacion(npc, player, lineas, cerca, cx, cy)
+    local shell = npc.shell
+    local por = seguro(ProjectALife.Talk.busyWhy, npc.record, getTimestampMs())
+    local tipo, faccion, objetivo = contraQuien(shell, player)
+    local donde = nil
+    if objetivo then
+        donde = direccionDesdeJugador(player, objetivo:getX(), objetivo:getY())
+    elseif cx then
+        donde = direccionDesdeJugador(player, cx, cy)
+    end
+
+    if por == "fight" then
+        if tipo == "zombies" or (tipo == nil and cerca > 0) then
+            table.insert(lineas, "ESTÁS OCUPADO PELEANDO: estás matando zombies"
+                .. (cerca > 1 and (" (son unos " .. cerca .. ")") or "")
+                .. (donde and (" que vienen " .. donde) or "") .. ".")
+        elseif tipo == "gente" then
+            table.insert(lineas, "ESTÁS OCUPADO PELEANDO contra gente"
+                .. (faccion and (" de " .. faccion) or " de otro grupo")
+                .. (donde and (" que está " .. donde) or "") .. ".")
+        elseif tipo ~= "jugador" then
+            table.insert(lineas, "ESTÁS OCUPADO PELEANDO" .. (donde and (", la amenaza está " .. donde) or "") .. ".")
+        end
+    elseif por == "flee" then
+        table.insert(lineas, "ESTÁS HUYENDO" .. (tipo == "zombies" and " de zombies" or "")
+            .. (donde and (" que vienen " .. donde) or "") .. ". Quieres salir de aquí ya.")
+    elseif por == "breath" then
+        table.insert(lineas, "Estás agotado, recuperando el aliento después de pelear.")
+    end
+
+    local tarea = TAREAS[npc.record.intent or ""]
+    if tarea then table.insert(lineas, tarea) end
+
+    local data = shell:getModData() or {}
+    if data.ProjectALifeSiteId ~= nil then
+        table.insert(lineas, "Este lugar es un puesto de tu grupo: lo están vigilando y defendiendo.")
+    end
 end
 
 -- Estado del NPC según A-Life
@@ -51,7 +159,7 @@ function S.estadoNPC(npc, player, lineas)
         table.insert(lineas, "Estás herido, pero puedes mantenerte en pie.")
     end
 
-    local cerca, atacando = S.zombies(shell)
+    local cerca, atacando, cx, cy = S.zombies(shell)
     if atacando > 0 then
         table.insert(lineas, "AHORA MISMO " .. atacando .. " zombie(s) te están atacando y tratando de morderte.")
     elseif cerca >= 5 then
@@ -59,6 +167,8 @@ function S.estadoNPC(npc, player, lineas)
     elseif cerca > 0 then
         table.insert(lineas, "Hay " .. cerca .. " zombie(s) cerca; podrían oírlos.")
     end
+
+    seguro(S.ocupacion, npc, player, lineas, cerca, cx, cy)
 
     if data.ProjectALifeCombatPhase ~= nil and data.ProjectALifeCombatPhase ~= "idle" then
         table.insert(lineas, "Estás en pleno combate.")
@@ -72,12 +182,20 @@ function S.estadoNPC(npc, player, lineas)
         table.insert(lineas, "Tienes tu arma en la mano.")
     end
 
-    if seguro(ProjectALife.TalkPrompt.hostileHint, npc.record, player, shell) == true then
-        table.insert(lineas, "Este desconocido es tu enemigo: no confías en él y estás dispuesto a pelear.")
+    if seguro(ProjectALife.Standoff.talking, npc.record, player) == true then
+        table.insert(lineas, "LE ESTÁS APUNTANDO CON TU ARMA a esta persona: le ordenas que no se mueva."
+            .. " Si se acerca, te amenaza o hace algo raro, disparas.")
+    end
+
+    local hostilidad = S.hostilidad(npc, player)
+    if hostilidad == "ataca" then
+        table.insert(lineas, "ESTÁS PELEANDO CONTRA ESTA PERSONA: la persigues para matarla. Es tu enemiga.")
+    elseif hostilidad == "hostil" then
+        table.insert(lineas, "Esta persona es tu enemiga: la odias, no confías en ella y estás dispuesto a matarla.")
     end
 end
 
--- Lo que está haciendo el jugador
+-- Lo que está haciendo el jugador, y a qué distancia está
 function S.estadoJugador(player, lineas, shell)
     local arma = player:getPrimaryHandItem()
     if arma and instanceof(arma, "HandWeapon") then
@@ -139,7 +257,7 @@ function S.ambiente(shell, lineas)
 end
 
 -- Junta todo en un texto para Gemini
-function     .. "\n- Mal: \"Hola, soy Mike. ¿En qué puedo ayudarte?\"  Bien: \"Hey. Hace días que no veía a nadie vivo por aquí.\""(npc, player)
+function S.describir(npc, player)
     local lineas = {}
     seguro(S.estadoNPC, npc, player, lineas)
     seguro(S.estadoJugador, player, lineas, npc.shell)
@@ -148,11 +266,17 @@ function     .. "\n- Mal: \"Hola, soy Mike. ¿En qué puedo ayudarte?\"  Bien: \
     local texto = "SITUACIÓN EN ESTE MOMENTO:\n- " .. table.concat(lineas, "\n- ")
     texto = texto .. "\n\nCÓMO ACTUAR:"
         .. "\n- La situación manda por sobre la conversación."
-        .. "\n- Si te están atacando, te desangras o estás en el suelo: estás aterrado o con mucho dolor,"
+        .. "\n- Si estás peleando contra esta persona o es tu enemiga: le hablas DIRECTAMENTE a ella, con rabia."
+        .. " La amenazas, la insultas o le ordenas que se rinda. No le tienes miedo y no le hablas a tus compañeros."
+        .. "\n- Si le estás apuntando con tu arma: hablas tenso y cortante, le das órdenes (manos arriba, no te muevas,"
+        .. " qué quieres). Si te obedece y te habla con calma, puedes bajar un poco la tensión."
+        .. "\n- Si estás ocupado (peleando contra otros, huyendo, defendiendo un lugar, trabajando): dilo en"
+        .. " concreto según tu situación: qué estás haciendo, contra qué y por dónde. Por ejemplo, que vienen zombies"
+        .. " por su derecha y que te ayude o se aparte. NUNCA digas solo 'estoy ocupado'."
+        .. "\n- Si los zombies te están mordiendo, te desangras o estás en el suelo: estás aterrado o con mucho dolor,"
         .. " hablas entrecortado, gritas o pides ayuda, y casi no le prestas atención a la pregunta."
         .. "\n- Si hay zombies cerca: hablas bajo, nervioso, y le pides que no haga ruido."
-        .. "\n- Si te apuntan con un arma: tienes miedo o te pones a la defensiva."
-        .. "\n- Si el desconocido es tu enemigo: eres agresivo y amenazante."
+        .. "\n- Si te apuntan con un arma y NO eres su enemigo: tienes miedo o te pones a la defensiva."
         .. "\n- Si todo está tranquilo: conversas normal, según tu personalidad."
     return texto
 end

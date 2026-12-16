@@ -70,6 +70,8 @@ local REGLAS = "REGLAS:"
     .. " con lo que estás haciendo según tu SITUACIÓN (contra qué peleas, por dónde, qué defiendes)."
     .. "\n- Si 'lo_que_diria_el_juego' empieza con un texto entre paréntesis (por ejemplo, que te insultó o"
     .. " te amenazó), es cómo te afectó lo que te dijo: reacciona a eso con tu personalidad (enojo, miedo, desprecio)."
+    .. "\n- Si la persona se despide o te pide que te vayas, la conversación TERMINA: despídete en pocas palabras"
+    .. " según tu opinión de ella (\"Cuídate allá afuera\", \"Sí, sí, ándate\") y no le hagas más preguntas."
     .. REGLAS_BASE
 
 -- Cuando tú le hablas primero al jugador
@@ -87,6 +89,16 @@ local objetivo = nil   -- el NPC con quien estamos hablando
 local hablante = nil   -- el NPC cuya voz está sonando (para el sonido 3D)
 local sesion = nil     -- el NPC que está retenido conversando contigo
 local sayOriginal = nil -- el "hablar" original de A-Life (para respaldo)
+local despedido = nil   -- el NPC del que te despediste: se suelta apenas termine de hablar
+
+-- Palabras de despedida (la frase en inglés que arma Gemini, o lo que dijiste en español)
+local DESPEDIDAS = {
+    "bye", "goodbye", "see you", "see ya", "take care", "farewell", "later", "gotta go",
+    "go away", "leave me", "get lost", "get out of here",
+    "adiós", "adios", "chao", "chau", "nos vemos", "cuídate", "cuidate", "hasta luego",
+    "hasta pronto", "me voy", "vete", "ándate", "andate", "lárgate", "largate", "déjame solo", "dejame solo",
+}
+local ESPERA_TRAS_DESPEDIDA = 120000 -- después de despedirse, no te habla por su cuenta en 2 minutos
 local ultimaVezNPC = {}
 local ultimaVezGlobal = 0
 
@@ -98,6 +110,14 @@ end
 
 local function agregar(lista, texto)
     if texto and texto ~= "" then table.insert(lista, texto) end
+end
+
+local function esDespedida(texto)
+    local t = string.lower(tostring(texto or ""))
+    for _, p in ipairs(DESPEDIDAS) do
+        if string.find(t, p, 1, true) then return true end
+    end
+    return false
 end
 
 -- ===== Sesión de conversación: que el NPC se quede contigo mientras hablan =====
@@ -120,6 +140,8 @@ end
 
 -- Empieza (o renueva) la sesión con este NPC
 local function abrirSesion(npc, player)
+    -- Si te está apuntando o ya es tu enemigo, no lo retenemos: tiene que poder reaccionar
+    if VozGeminiConsecuencias and seguro(VozGeminiConsecuencias.enTension, npc, player) then return end
     if sesion and sesion.uid ~= npc.uid then soltar(sesion, player) end
     if not sesion or sesion.uid ~= npc.uid then
         sesion = { uid = npc.uid, shell = npc.shell, record = npc.record, renovadoMs = 0 }
@@ -146,7 +168,8 @@ local function mantenerSesion(player)
     local dx, dy = shell:getX() - player:getX(), shell:getY() - player:getY()
     local lejos = dx * dx + dy * dy > DISTANCIA_MAX * DISTANCIA_MAX
     local muerto = seguro(shell.isDead, shell) == true
-    if ahora > sesion.hastaMs or lejos or muerto then
+    local tenso = VozGeminiConsecuencias and seguro(VozGeminiConsecuencias.enTension, sesion, player)
+    if ahora > sesion.hastaMs or lejos or muerto or tenso then
         cerrarSesion(player)
         return
     end
@@ -219,6 +242,8 @@ local function mostrarRespuesta(texto)
     objetivo = nil
     local dijo = VozGemini_obtenerLoQueDijo()
     if npc and npc.iniciativa then dijo = "(nada; tú le hablaste primero)" end
+    if npc and not npc.iniciativa and esDespedida(dijo) then npc.despedida = true end
+    if npc and npc.despedida then despedido = npc end
     local esError = string.sub(texto, 1, 1) == "("
     local vacio = texto == ""
 
@@ -401,6 +426,14 @@ Events.OnTick.Add(function()
         if not esperando and not VozGemini_estaHablando() then hablante = nil end
     end
 
+    -- Te despediste: cuando termina de responderte, lo soltamos para que siga con su vida
+    if despedido and not esperando and not VozGemini_estaHablando() then
+        if sesion and sesion.uid == despedido.uid then cerrarSesion(player) end
+        ultimaVezNPC[despedido.uid] = getTimestampMs() + ESPERA_TRAS_DESPEDIDA - ESPERA_POR_NPC
+        print("[VozGemini] " .. tostring(despedido.nombre) .. " se despidio y sigue con lo suyo")
+        despedido = nil
+    end
+
     -- ¿Ignoraste una advertencia? Sube de nivel y te lo dice (aunque esté en pausa de cooldown)
     if not grabando and not esperando and player and VozGeminiConsecuencias and sayOriginal then
         local a = seguro(VozGeminiConsecuencias.revisar, player, sesion and sesion.uid)
@@ -417,12 +450,18 @@ Events.OnTick.Add(function()
     if frase ~= nil then
         local opcion = VozGemini_accionOpcion()
         local tono = VozGemini_accionTono()
+        if objetivo and esDespedida(frase) then objetivo.despedida = true end
         local resultado, linea = "sin_efecto", ""
         if VozGeminiAcciones then
             local ok, r, l = pcall(VozGeminiAcciones.ejecutar, objetivo, player, frase, opcion, tono)
             if ok then resultado, linea = r, l end
         end
         VozGemini_responderAccion(resultado, linea)
+        -- Si sacó el arma o se volvió hostil, lo soltamos para que pueda apuntar o pelear
+        if VozGeminiAcciones and VozGeminiAcciones.ultimaAccion then
+            cerrarSesion(player)
+            VozGeminiAcciones.ultimaAccion = nil
+        end
     end
 
     local texto = VozGemini_obtenerRespuesta()

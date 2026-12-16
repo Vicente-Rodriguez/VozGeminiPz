@@ -62,7 +62,18 @@ function A.ejecutar(npc, player, frase, opcion, tono)
     if not talk or not speech or not player then return "sin_efecto", "" end
 
     -- Consecuencias del tono (insultos, amenazas): reputación y tensión en A-Life
-    local consecuencia = VozGeminiConsecuencias and seguro(VozGeminiConsecuencias.porTono, npc, player, tono)
+    local consecuencia, accion = nil, nil
+    if VozGeminiConsecuencias then
+        local ok, c, a = pcall(VozGeminiConsecuencias.porTono, npc, player, tono)
+        if ok then consecuencia, accion = c, a end
+    end
+    A.ultimaAccion = accion -- el Client la revisa: si sacó el arma o se volvió hostil, deja de retenerlo
+
+    -- Te rendiste en el enfrentamiento: A-Life ya lo registró (manos arriba), no le pasamos la frase otra vez
+    if accion == "rendicion" then
+        print("[VozGemini] A-Life: te rendiste en el enfrentamiento")
+        return "rendicion", "(" .. tostring(consecuencia) .. ")"
+    end
 
     -- ¿Gemini eligió una opción del menú? Solo la aceptamos si está en la lista disponible
     local elegida = nil

@@ -133,7 +133,8 @@ public class GeminiLive {
                                         .put("description", "Lo que dijo el jugador, reescrito como una frase corta y simple "
                                                 + "en inglés, como la escribiría en un chat. Ejemplos: 'what is your name', "
                                                 + "'walk with me', 'can i join your group', 'go away', 'you are an idiot', "
-                                                + "'thanks', 'yes', 'no'."))
+                                                + "'thanks', 'yes', 'no'. Si ruega o se rinde, usa frases como 'please don't shoot, i'm leaving' "
+                                                + "u 'okay okay, it's down, i give up'."))
                                 .put("opcion_menu", new JSONObject()
                                         .put("type", "STRING")
                                         .put("description", "Si lo que pidió el jugador coincide con una de las OPCIONES ESPECIALES "
@@ -143,11 +144,13 @@ public class GeminiLive {
                                 .put("tono", new JSONObject()
                                         .put("type", "STRING")
                                         .put("enum", new JSONArray().put("amable").put("neutral").put("grosero")
-                                                .put("insulto").put("amenaza"))
+                                                .put("insulto").put("amenaza").put("suplica").put("disculpa"))
                                         .put("description", "Cómo te habló el jugador A TI: 'amable', 'neutral', "
                                                 + "'grosero' (descortés o despectivo), 'insulto' (te ofendió con "
-                                                + "insultos) o 'amenaza' (amenazó con hacerte daño). Si solo dijo "
-                                                + "garabatos al aire, sin ser contra ti, es 'neutral'.")))
+                                                + "insultos), 'amenaza' (amenazó con hacerte daño), 'suplica' (te ruega "
+                                                + "que no le hagas daño, pide clemencia, se rinde o te ruega que lo dejes "
+                                                + "en paz) o 'disculpa' (te pide perdón o intenta calmar las cosas). "
+                                                + "Si solo dijo garabatos al aire, sin ser contra ti, es 'neutral'.")))
                         .put("required", new JSONArray().put("frase").put("tono")));
         return new JSONArray().put(new JSONObject().put("functionDeclarations", new JSONArray().put(funcion)));
     }
