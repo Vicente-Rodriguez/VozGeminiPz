@@ -1,38 +1,268 @@
+-- Voz Gemini: habla por voz con los NPCs de Project A-Life
 local TECLA = Keyboard.KEY_K
+
+-- Cada cuánto pueden hablarte los NPCs por su cuenta (en milisegundos)
+local ESPERA_POR_NPC = 60000   -- el mismo NPC, máximo una vez por minuto
+local ESPERA_GLOBAL  = 15000   -- entre todos, máximo una vez cada 15 segundos
+local DISTANCIA_MAX  = 8       -- casillas
+
+-- A-Life usa la K para abrir su menú de diálogo. La reservamos para la voz;
+-- su menú sigue disponible con la F para comerciar o dar órdenes.
+local function liberarTeclaDeALife()
+    local Ux = ProjectALife and ProjectALife.TalkUx
+    if not Ux or Ux.vozGeminiLibero then return end
+    local original = Ux.boundK
+    Ux.boundK = function(key)
+        if key == TECLA then return false end
+        return original(key)
+    end
+    Ux.vozGeminiLibero = true
+    print("[VozGemini] La tecla K ahora es solo para hablar por voz")
+end
+Events.OnGameStart.Add(liberarTeclaDeALife)
+
+local VOCES_HOMBRE = { "Puck", "Charon", "Fenrir", "Orus" }
+local VOCES_MUJER  = { "Kore", "Aoede", "Leda", "Zephyr" }
+
+local REGLAS_BASE = "\n- Responde siempre en español, en primera persona, como hablaría tu personaje en voz alta."
+    .. "\n- Una o dos frases cortas. No narres acciones ni describas lo que haces."
+    .. "\n- No inventes nada que contradiga lo que sabes de tu vida, tu grupo o tus recuerdos."
+    .. " Si no sabes algo, responde de forma vaga o evasiva, como alguien desconfiado en el apocalipsis."
+
+-- Cuando el jugador te habla
+local REGLAS = "REGLAS:"
+    .. "\n- Antes de responder, llama a la función decir_en_el_juego con lo que te dijo la persona."
+    .. "\n- La función te devuelve 'resultado' y 'lo_que_diria_el_juego': es lo que tu personaje decidió"
+    .. " según el juego (aceptar, negarse, presentarse, enojarse, ignorar...). Tu respuesta DEBE ser coherente"
+    .. " con eso, dicha con tus propias palabras. Nunca menciones el juego ni la función."
+    .. REGLAS_BASE
+
+-- Cuando tú le hablas primero al jugador
+local REGLAS_INICIATIVA = "REGLAS:"
+    .. "\n- Tú empiezas a hablarle a esta persona. Di lo que te indica el mensaje, con tus propias palabras."
+    .. "\n- Nunca menciones el juego ni el mensaje."
+    .. REGLAS_BASE
+
 local grabando = false
 local esperando = false
+local objetivo = nil   -- el NPC con quien estamos hablando
+local hablante = nil   -- el NPC cuya voz está sonando (para el sonido 3D)
+local ultimaVezNPC = {}
+local ultimaVezGlobal = 0
 
--- Apretar K: empieza a grabar
+local function seguro(f, ...)
+    local ok, r = pcall(f, ...)
+    if ok then return r end
+    return nil
+end
+
+local function agregar(lista, texto)
+    if texto and texto ~= "" then table.insert(lista, texto) end
+end
+
+-- Busca el NPC de A-Life más cercano con el que se puede hablar
+local function buscarNPC(player)
+    if not ProjectALife or not ProjectALife.TalkUx then return nil end
+    return seguro(ProjectALife.TalkUx.nearest, player:getPlayerNum(), player)
+end
+
+-- Siempre la misma voz para el mismo NPC (según su id)
+local function elegirVoz(uid, mujer)
+    local lista = mujer and VOCES_MUJER or VOCES_HOMBRE
+    local suma = 0
+    for i = 1, #uid do suma = suma + string.byte(uid, i) end
+    return lista[(suma % #lista) + 1]
+end
+
+-- Quién es el NPC: nombre, facción, rol y voz
+local function prepararNPC(npc)
+    local nombre = seguro(ProjectALife.Names.of, npc.record)
+        or seguro(ProjectALife.Speech.nameOf, npc.shell, npc.record)
+        or "un sobreviviente"
+
+    local faccion, rol = nil, nil
+    local okDesc, _, _, f, r = pcall(ProjectALife.TalkMenu.describe, npc.record, nil, 1)
+    if okDesc then faccion, rol = f, r end
+
+    local mujer = seguro(npc.shell.isFemale, npc.shell) == true
+
+    local t = "Eres " .. nombre .. ", un sobreviviente del apocalipsis zombie en Kentucky, 1993."
+    if faccion and faccion ~= "" then t = t .. " Perteneces a la facción " .. faccion .. "." end
+    if rol and rol ~= "" then t = t .. " Tu rol es: " .. rol .. "." end
+    t = t .. " Tu nombre es " .. nombre .. " y nunca usas otro nombre."
+
+    npc.nombre = nombre
+    npc.voz = elegirVoz(npc.uid, mujer)
+    npc.identidad = t
+    return npc
+end
+
+-- Junta identidad + vida + memoria + situación + reglas
+local function armarInstrucciones(npc, player, reglas)
+    local partes = {}
+    agregar(partes, npc.identidad)
+    if VozGeminiVida then agregar(partes, seguro(VozGeminiVida.describir, npc, player)) end
+    if VozGeminiMemoria then agregar(partes, seguro(VozGeminiMemoria.describir, npc.uid)) end
+    if VozGeminiSituacion then agregar(partes, seguro(VozGeminiSituacion.describir, npc, player)) end
+    agregar(partes, reglas)
+    local texto = table.concat(partes, "\n\n")
+    print("[VozGemini] Instrucciones para " .. npc.nombre .. ":\n" .. texto)
+    return texto
+end
+
+-- Muestra la respuesta en el globo del NPC y la guarda en su memoria
+local function mostrarRespuesta(texto)
+    local npc = objetivo
+    objetivo = nil
+    local dijo = VozGemini_obtenerLoQueDijo()
+    if npc and npc.iniciativa then dijo = "(nada; tú le hablaste primero)" end
+    local esError = string.sub(texto, 1, 1) == "("
+    local vacio = texto == ""
+
+    -- Si el NPC hablaba por su cuenta y Gemini falló o no dijo nada, mostramos la frase de A-Life
+    if (esError or vacio) and npc and npc.respaldo then
+        pcall(npc.respaldo)
+        return
+    end
+
+    -- Respuesta vacía: no mostramos un globo en blanco
+    if vacio then return end
+
+    if npc and not esError then
+        if VozGeminiMemoria then seguro(VozGeminiMemoria.guardar, npc.uid, dijo, texto) end
+        local mostrado = ProjectALife.SpeechBubbles
+            and seguro(ProjectALife.SpeechBubbles.show, npc.shell, texto, nil, "directed", npc.uid)
+        if not mostrado then npc.shell:Say(texto) end
+        return
+    end
+    local player = getPlayer()
+    if player then player:Say(texto) end
+end
+
+-- ¿Esta frase de A-Life la debería decir Gemini? Devuelve el NPC o nil
+local function quiereHablar(shell, texto, opciones)
+    if grabando or esperando then return nil end
+    if type(texto) ~= "string" or texto == "" or string.sub(texto, 1, 1) == "[" then return nil end
+    local player = getPlayer()
+    if not player or type(opciones) ~= "table" or opciones.face ~= player then return nil end
+
+    local Ux = ProjectALife.TalkUx
+    if Ux and seguro(Ux.anyOpen) then return nil end -- el menú de A-Life está abierto
+
+    local dx, dy = shell:getX() - player:getX(), shell:getY() - player:getY()
+    if dx * dx + dy * dy > DISTANCIA_MAX * DISTANCIA_MAX then return nil end
+
+    local uid = seguro(ProjectALife.Speech.variable, shell, "ALifeUID")
+    if not uid then return nil end
+    uid = tostring(uid)
+    local ahora = getTimestampMs()
+    if ahora - ultimaVezGlobal < ESPERA_GLOBAL then return nil end
+    if ahora - (ultimaVezNPC[uid] or -ESPERA_POR_NPC) < ESPERA_POR_NPC then return nil end
+
+    local record = seguro(ProjectALife.TalkMenu.recordFor, uid)
+    if not record then return nil end
+    ultimaVezGlobal = ahora
+    ultimaVezNPC[uid] = ahora
+    return { uid = uid, shell = shell, record = record }
+end
+
+-- El NPC te habla primero: Gemini dice con su voz lo que A-Life decidió
+local function hablarPorSuCuenta(npc, linea, opciones, original)
+    local player = getPlayer()
+    objetivo = prepararNPC(npc)
+    objetivo.iniciativa = true
+    objetivo.respaldo = function() original(npc.shell, linea, opciones) end
+    seguro(ProjectALife.Speech.face, npc.shell, player)
+
+    local instrucciones = armarInstrucciones(objetivo, player, REGLAS_INICIATIVA)
+    local mensaje = "Ahora mismo le dices esto a la persona que tienes en frente: \"" .. linea .. "\"."
+        .. " Dilo tú, con tus propias palabras en español, en una frase corta y coherente con tu situación."
+    if VozGemini_hablarPorSuCuenta(instrucciones, objetivo.voz, mensaje) then
+        esperando = true
+        hablante = objetivo.shell
+        if VozGeminiSonido3D then seguro(VozGeminiSonido3D.actualizar, hablante) end
+        return true
+    end
+    objetivo = nil
+    return false
+end
+
+-- Envolvemos el "hablar" de A-Life para que sus frases dirigidas a ti las diga Gemini
+local function instalarIniciativa()
+    local speech = ProjectALife and ProjectALife.Speech
+    if not speech or speech.vozGeminiIniciativa then return end
+    local original = speech.say
+    speech.say = function(shell, texto, opciones)
+        local ok, npc = pcall(quiereHablar, shell, texto, opciones)
+        if ok and npc then
+            local ok2, tomado = pcall(hablarPorSuCuenta, npc, texto, opciones, original)
+            if ok2 and tomado then return true end
+        end
+        return original(shell, texto, opciones)
+    end
+    speech.vozGeminiIniciativa = true
+    print("[VozGemini] Los NPCs ahora pueden hablarte por su cuenta con voz")
+end
+Events.OnGameStart.Add(instalarIniciativa)
+
+-- Apretar K: busca a quién hablarle, se miran y empieza a grabar
 Events.OnKeyStartPressed.Add(function(key)
     if key ~= TECLA or grabando or esperando then return end
     local player = getPlayer()
     if not player then return end
+    local npc = buscarNPC(player)
+    if not npc then
+        player:Say("(no hay nadie cerca para hablar)")
+        return
+    end
+    objetivo = prepararNPC(npc)
+    pcall(player.faceThisObject, player, npc.shell)
+    seguro(ProjectALife.Speech.face, npc.shell, player)
     if VozGemini_empezarGrabacion() then
         grabando = true
-        player:Say("(escuchando...)")
+        player:Say("(hablándole a " .. objetivo.nombre .. ")")
     end
 end)
 
--- Soltar K: manda el audio a Gemini
+-- Soltar K: manda el audio con todo el contexto del NPC
 Events.OnKeyPressed.Add(function(key)
     if key ~= TECLA or not grabando then return end
     grabando = false
     local player = getPlayer()
-    if VozGemini_enviarAGemini() then
+    local instrucciones = armarInstrucciones(objetivo, player, REGLAS)
+    if VozGemini_enviarAGemini(instrucciones, objetivo.voz) then
         esperando = true
-        if player then player:Say("(pensando...)") end
-    elseif player then
-        player:Say("(muy corto, mantén apretada la K)")
+        hablante = objetivo.shell
+        if VozGeminiSonido3D then seguro(VozGeminiSonido3D.actualizar, hablante) end
+    else
+        objetivo = nil
+        if player then player:Say("(muy corto, mantén apretada la K)") end
     end
 end)
 
--- Cada tick revisa si ya llegó la respuesta
+-- Cada tick: sonido 3D, acciones que pidió Gemini y respuesta final
 Events.OnTick.Add(function()
+    if hablante then
+        if VozGeminiSonido3D then seguro(VozGeminiSonido3D.actualizar, hablante) end
+        if not esperando and not VozGemini_estaHablando() then hablante = nil end
+    end
+
     if not esperando then return end
+
+    -- ¿Gemini pidió pasarle algo al juego? Lo ejecutamos en A-Life y le contestamos
+    local frase = VozGemini_siguienteAccion()
+    if frase ~= nil then
+        local resultado, linea = "sin_efecto", ""
+        if VozGeminiAcciones then
+            local ok, r, l = pcall(VozGeminiAcciones.ejecutar, objetivo, getPlayer(), frase)
+            if ok then resultado, linea = r, l end
+        end
+        VozGemini_responderAccion(resultado, linea)
+    end
+
     local texto = VozGemini_obtenerRespuesta()
     if texto then
         esperando = false
-        local player = getPlayer()
-        if player then player:Say(texto) end
+        mostrarRespuesta(texto)
     end
 end)
