@@ -8,7 +8,7 @@ Mod para **Project Zomboid (Build 42)** que te permite **conversar por voz** con
 
 ---
 
-## ✨ Qué hace
+## Qué hace
 
 - **Push-to-talk:** mantén **K**, habla y suelta.
 - Graba el micrófono desde Java (PCM 16 kHz, mono) **en un hilo aparte**, sin congelar el juego.
