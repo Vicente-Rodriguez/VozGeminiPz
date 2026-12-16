@@ -41,3 +41,10 @@ bin/
 
 ### Mac OS ###
 .DS_Store
+
+### Seguridad: nunca subir la API key ###
+config.properties
+Config.properties
+
+### El .jar se genera al compilar ###
+mod/**/*.jar

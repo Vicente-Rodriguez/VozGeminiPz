@@ -1,0 +1,7 @@
+name=Voz Gemini
+id=VozGemini
+description=Habla con Gemini atravez del microfono.
+poster=poster.png
+require=\ZombieBuddy
+javaJarFile=media/java/VozGemini.jar
+javaPkgName=cl.vicrdriguez.vozgemini
