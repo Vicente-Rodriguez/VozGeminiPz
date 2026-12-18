@@ -85,6 +85,40 @@ public class Config {
         }
     }
 
+    // Volumen de las voces de los NPC (en %, 100 = normal, hasta 300). Va en un archivo aparte,
+    // porque config.properties se reescribe entero al guardar la key.
+    public static final File OPCIONES = new File(CARPETA, "opciones.properties");
+    public static final int VOLUMEN_MAX = 300;
+    private static volatile int volumen = -1;
+
+    public static int volumen() {
+        if (volumen < 0) {
+            int v = 100;
+            Properties p = new Properties();
+            try (Reader r = new InputStreamReader(new FileInputStream(OPCIONES), StandardCharsets.UTF_8)) {
+                p.load(r);
+                v = Integer.parseInt(p.getProperty("volumenVoces", "100").trim());
+            } catch (IOException | NumberFormatException e) {
+                // sin archivo o valor raro: volumen normal
+            }
+            volumen = Math.max(0, Math.min(VOLUMEN_MAX, v));
+        }
+        return volumen;
+    }
+
+    public static void guardarVolumen(int v) {
+        volumen = Math.max(0, Math.min(VOLUMEN_MAX, v));
+        try {
+            CARPETA.mkdirs();
+            java.nio.file.Files.writeString(OPCIONES.toPath(),
+                    "# Volumen de las voces de los NPC, en % (100 = normal, maximo " + VOLUMEN_MAX + ")\n"
+                            + "volumenVoces=" + volumen + "\n", StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            Log.p("No se pudo guardar el volumen: " + e);
+        }
+        Log.p("Volumen de las voces: " + volumen + "%");
+    }
+
     public static String estadoPrueba() {
         return estadoPrueba;
     }

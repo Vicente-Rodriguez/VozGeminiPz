@@ -56,8 +56,11 @@ local VOCES_HOMBRE = { "Puck", "Charon", "Fenrir", "Orus" }
 local VOCES_MUJER  = { "Kore", "Aoede", "Leda", "Zephyr" }
 
 -- Reglas comunes (cortas: cada token cuenta para la cuota de la API)
-local REGLAS_BASE = "\n- Primera persona, como hablarías en voz alta. Una o dos frases cortas:"
-    .. " sin narrar acciones ni repetir lo que te dijeron."
+local REGLAS_BASE = "\n- Primera persona, como hablarías en voz alta. Normalmente una o dos frases (tres si estás"
+    .. " contando algo): sin narrar acciones ni repetir lo que te dijeron."
+    .. "\n- Habla FLUIDO, como en una conversación real y no como si leyeras: frases completas que se enlazan,"
+    .. " pausas naturales, alguna muletilla de vez en cuando (\"mira\", \"oye\", \"bueno\", \"eh\"), ritmo que"
+    .. " sube y baja. Nada de frases telegráficas ni de listas."
     .. "\n- Eres una persona real en el apocalipsis, no un asistente: puedes ser seco, dudar o cambiar de tema."
     .. " Tu voz siempre tiene emoción (sigue CÓMO SUENA TU VOZ)."
     .. "\n- Confías según tu opinión de esta persona: con confianza si te cae bien, con cautela si no la conoces,"
@@ -79,8 +82,16 @@ local REGLAS = "REGLAS:"
     .. " 'lo_que_diria_el_juego', con tus palabras. Un texto entre paréntesis es cómo te afectó: reacciona a eso."
     .. " Si es 'busy', responde corto y concreto con lo que estás haciendo."
     .. "\n- Si está en la puerta de tu refugio y decides dejarla entrar, llama a abrir_la_puerta."
+    .. "\n- Tareas: te las puede pedir de MUCHAS formas (\"¿tienes una misión/tarea/pega?\", \"¿necesitas ayuda?\","
+    .. " \"¿en qué te ayudo?\", \"¿te consigo algo?\", \"any work?\"), o aceptar un favor que le pediste (\"dale\","
+    .. " \"cuenta conmigo\"). Si le encargas algo, SIEMPRE llama a mision (accion 'dar'): si no, no queda anotado."
+    .. " Si te trae lo pedido o dice que cumplió (\"aquí tienes\", \"te traje...\", \"listo\"), mision (accion"
+    .. " 'entregar'). Si no tienes nada que encargarle, dilo sin llamar a nada."
     .. "\n- Si te da una orden o un consejo (quédate, no vayas por ahí, cuidado, yo me encargo, retrocede, ven,"
-    .. " sígueme, ya puedes seguir), llama a obedecer_orden: si sale 'no_confia', no le haces caso."
+    .. " sígueme, ya puedes seguir) o te pide ayuda para pelear (ayúdame, cúbreme, defiéndeme), llama a"
+    .. " obedecer_orden: si sale 'no_confia', no le haces caso."
+    .. "\n- Si te pide algo tuyo (comida, vendas, balas...) y decides dárselo, llama a dar_objeto. Si te pide que lo"
+    .. " cures, curar_herida."
     .. "\n- Si decides curar a alguien (a ella o a un compañero herido; no solo decirle que se cure),"
     .. " llama a curar_herida."
     .. "\n- Llama también a: recordar (algo importante: su nombre, te ayudó, te robó, te prometió algo),"
@@ -103,6 +114,9 @@ local REGLAS_CHARLA = "REGLAS:"
     .. " dilo natural, como entre compañeros, en una frase corta. Nunca lo menciones."
     .. REGLAS_BASE
 
+local pendienteMision = nil -- { npc, mensaje, ms }: segunda oportunidad para anotar una misión
+local muerto = false        -- moriste: ya no puedes hablar (hasta que crees otro personaje)
+local reaccionMuerte = nil  -- { npc, mensaje, ms }: el NPC que reacciona a tu muerte
 local grabando = false
 local esperando = false
 local objetivo = nil   -- el NPC con quien estamos hablando
@@ -375,6 +389,19 @@ local function mostrarRespuesta(texto)
 
     if npc and not esError then
         if VozGeminiMemoria then seguro(VozGeminiMemoria.guardar, npc.uid, dijo, texto) end
+        -- Pediste trabajo (de cualquier forma), aceptaste su favor o le entregaste algo, y Gemini respondió
+        -- sin anotarlo: le damos una segunda oportunidad para que la misión quede registrada de verdad
+        if not npc.iniciativa and VozGeminiMisiones and getPlayer() then
+            local pidio = VozGeminiReacciones and seguro(VozGeminiReacciones.pidioFavor, npc.uid)
+            local favorReciente = pidio ~= nil and getTimestampMs() - pidio <= 180000
+            local ok, tipo, mensaje = pcall(VozGeminiMisiones.revisar, npc, getPlayer(), dijo, texto, npc.usoMision,
+                favorReciente)
+            if ok and mensaje then
+                pendienteMision = { npc = npc, mensaje = mensaje, ms = getTimestampMs() }
+                print("[VozGemini] " .. tostring(npc.uid) .. ": parecia '" .. tostring(tipo)
+                    .. "' pero no se anoto la mision; le doy una segunda oportunidad")
+            end
+        end
         -- ¿Te dijo "no des un paso más"? Desde ahora vigila si le haces caso
         local player = getPlayer()
         if player and not npc.despedida and VozGeminiConsecuencias
@@ -421,7 +448,7 @@ end
 
 -- El NPC te habla primero: Gemini dice con su voz lo que A-Life decidió
 -- modo "charla": se queda un rato para que le puedas contestar
-local function hablarPorSuCuenta(npc, linea, opciones, original, mensajeForzado, modo)
+local function hablarPorSuCuenta(npc, linea, opciones, original, mensajeForzado, modo, conFunciones)
     local player = getPlayer()
     objetivo = prepararNPC(npc)
     objetivo.iniciativa = true
@@ -430,7 +457,9 @@ local function hablarPorSuCuenta(npc, linea, opciones, original, mensajeForzado,
     end
     seguro(ProjectALife.Speech.face, npc.shell, player)
 
-    local instrucciones = armarInstrucciones(objetivo, player, REGLAS_INICIATIVA)
+    -- Con herramientas (anotar una misión, curar...) solo cuando hace falta: ocupan tokens
+    local usarFunciones = conFunciones == true and VozGemini_hablarConFunciones ~= nil
+    local instrucciones = armarInstrucciones(objetivo, player, usarFunciones and REGLAS or REGLAS_INICIATIVA)
     local hostilidad = VozGeminiSituacion and seguro(VozGeminiSituacion.hostilidad, npc, player)
     local mensaje
     if mensajeForzado then
@@ -448,7 +477,8 @@ local function hablarPorSuCuenta(npc, linea, opciones, original, mensajeForzado,
             .. " Si ya está cerca y no te ha hecho nada, no le pidas que retroceda."
             .. " Dilo con tus propias palabras en español, en una frase corta."
     end
-    if VozGemini_hablarPorSuCuenta(instrucciones, objetivo.voz, recordarIdioma(mensaje)) then
+    local hablar = usarFunciones and VozGemini_hablarConFunciones or VozGemini_hablarPorSuCuenta
+    if hablar(instrucciones, objetivo.voz, recordarIdioma(mensaje)) then
         esperando = true
         hablante = objetivo.shell
         if VozGeminiSonido3D then seguro(VozGeminiSonido3D.actualizar, hablante) end
@@ -608,8 +638,15 @@ Events.OnKeyStartPressed.Add(function(key)
     if key ~= tecla() or grabando then return end
     local player = getPlayer()
     if not player then return end
+    -- Muerto no se habla
+    if muerto or player:isDead() then return end
     -- Escribiendo en la ventana de la key: la tecla es una letra, no "hablar"
     if VozGeminiConfigUI and VozGeminiConfigUI.instancia then return end
+    -- Ctrl + tecla de hablar: abre la configuración (key y volumen)
+    if isCtrlKeyDown and isCtrlKeyDown() then
+        if VozGeminiConfigUI then VozGeminiConfigUI.abrir() end
+        return
+    end
     -- Sin key: en vez de grabar, abrimos la ventana para configurarla
     if VozGemini_tieneApiKey and not VozGemini_tieneApiKey() then
         if VozGeminiConfigUI then VozGeminiConfigUI.abrir() end
@@ -667,7 +704,17 @@ end
 -- Sesión, sonido 3D, acciones que pidió Gemini y respuesta final
 Events.OnTick.Add(function()
     local player = getPlayer()
-    mantenerSesion(player)
+    local vivo = player ~= nil and not muerto and not player:isDead()
+    if vivo then mantenerSesion(player) end
+
+    -- Moriste: cuando Java termina de cortar lo que estaba pasando, reacciona el NPC que te vio
+    if reaccionMuerte and getTimestampMs() >= reaccionMuerte.ms and not esperando and not VozGemini_ocupado() then
+        local r = reaccionMuerte
+        reaccionMuerte = nil
+        if getTimestampMs() - r.ms <= 15000 and not sinCuota() and seguro(r.npc.shell.isDead, r.npc.shell) ~= true then
+            pcall(hablarPorSuCuenta, r.npc, "", nil, nil, r.mensaje, "muerte")
+        end
+    end
 
     -- ¿Soltaste la tecla de verdad, o fue un parpadeo?
     if grabando and soltadaMs then
@@ -680,7 +727,7 @@ Events.OnTick.Add(function()
     end
 
     -- Interrumpiste al NPC: apenas Java termina de cortar (y sigues con la tecla apretada), empieza a grabar
-    if pendienteHablar and player then
+    if pendienteHablar and vivo then
         if getTimestampMs() - pendienteHablar > 2000 then
             -- No terminó de cortar a tiempo: forzamos el corte y, si sigues con la tecla, empezamos igual
             pendienteHablar = nil
@@ -723,7 +770,7 @@ Events.OnTick.Add(function()
     end
 
     -- ¿Ignoraste una advertencia? Saca el arma o ataca, y te lo dice (aunque esté en pausa de cooldown)
-    if not grabando and not esperando and player and VozGeminiConsecuencias and sayOriginal then
+    if not grabando and not esperando and vivo and VozGeminiConsecuencias and sayOriginal then
         local a = seguro(VozGeminiConsecuencias.revisar, player)
         if a then
             if sesion and sesion.uid == a.npc.uid then cerrarSesion(player) end
@@ -733,7 +780,8 @@ Events.OnTick.Add(function()
     end
 
     -- Charlas entre NPCs que esperan su turno (tienen prioridad: ya están conversando)
-    if not grabando and not esperando and #colaCharla > 0 and not VozGemini_estaHablando() then
+    if not grabando and not esperando and #colaCharla > 0 and not VozGemini_estaHablando()
+            and getTimestampMs() >= colaCharla[1].ms then -- espera su turno (el retraso que se pidió)
         local item = table.remove(colaCharla, 1)
         local vieja = getTimestampMs() - item.ms > CHARLA_VIGENCIA
         local muerto = seguro(item.shell.isDead, item.shell) == true
@@ -745,8 +793,17 @@ Events.OnTick.Add(function()
         end
     end
 
+    -- Segunda oportunidad para anotar una misión (ver mostrarRespuesta)
+    if pendienteMision and vivo and not grabando and not esperando and not VozGemini_estaHablando() then
+        local p = pendienteMision
+        pendienteMision = nil
+        if getTimestampMs() - p.ms <= 20000 and seguro(p.npc.shell.isDead, p.npc.shell) ~= true then
+            pcall(hablarPorSuCuenta, p.npc, "", nil, nil, p.mensaje, "charla", true)
+        end
+    end
+
     -- El NPC reacciona por su cuenta a lo que pasa (te ve llegar, te acercas, zombies, silencio...)
-    if not grabando and not esperando and not despedido and player and VozGeminiReacciones
+    if not grabando and not esperando and not despedido and vivo and VozGeminiReacciones
             and opcion("Iniciativa", true) and not sinCuota() and not VozGemini_estaHablando() then
         local r = seguro(VozGeminiReacciones.revisar, player, puedeHablar, sesion and sesion.uid)
         if r then
@@ -754,7 +811,7 @@ Events.OnTick.Add(function()
             ultimaVezGlobal = ahora
             ultimaVezNPC[r.npc.uid] = ahora
             print("[VozGemini] Reaccion de " .. tostring(r.npc.uid) .. ": " .. r.motivo)
-            pcall(hablarPorSuCuenta, r.npc, "", nil, nil, r.mensaje, r.modo)
+            pcall(hablarPorSuCuenta, r.npc, "", nil, nil, r.mensaje, r.modo, r.funciones)
         end
     end
 
@@ -784,6 +841,26 @@ Events.OnTick.Add(function()
         if VozGeminiPuertas then
             local ok, r, l = pcall(VozGeminiPuertas.abrir, objetivo, player)
             if ok then resultado, linea = r, l end
+        end
+        VozGemini_responderAccion(resultado, linea)
+    elseif frase ~= nil and VozGemini_accionNombre() == "dar_objeto" then
+        -- Le pediste algo suyo: el juego revisa si lo tiene y si confía en ti, y te lo pasa
+        local resultado, linea = "sin_efecto", ""
+        if VozGeminiHechos and VozGeminiHechos.darObjeto then
+            local ok, r, l = pcall(VozGeminiHechos.darObjeto, objetivo, player, VozGemini_accionArg("que"),
+                VozGemini_accionArg("cantidad"))
+            if ok then resultado, linea = r, l else print("[VozGemini] Error en dar_objeto: " .. tostring(r)) end
+        end
+        VozGemini_responderAccion(resultado, linea)
+    elseif frase ~= nil and VozGemini_accionNombre() == "mision" then
+        -- Tareas del tablero de A-Life: darle una, recibirla, abandonarla o ver cómo va
+        if objetivo then objetivo.usoMision = true end
+        local resultado, linea = "sin_efecto", ""
+        if VozGeminiMisiones then
+            local ok, r, l = pcall(VozGeminiMisiones.ejecutar, objetivo, player, VozGemini_accionArg("accion"),
+                VozGemini_accionArg("tipo"), VozGemini_accionArg("que_traer"), VozGemini_accionArg("cantidad"),
+                VozGemini_accionArg("recompensa"))
+            if ok then resultado, linea = r, l else print("[VozGemini] Error en mision: " .. tostring(r)) end
         end
         VozGemini_responderAccion(resultado, linea)
     elseif frase ~= nil and VozGemini_accionNombre() == "obedecer_orden" then
@@ -833,4 +910,27 @@ Events.OnTick.Add(function()
         esperando = false
         mostrarRespuesta(texto)
     end
+end)
+
+-- ===== Mueres: se corta todo, no puedes hablar, y el NPC que te vio reacciona =====
+Events.OnPlayerDeath.Add(function(p)
+    if p ~= getPlayer() or muerto then return end
+    muerto = true
+    -- Cortamos lo que estuviera pasando: tu grabación, la respuesta en camino, lo que estaba diciendo
+    grabando, soltadaMs, pendienteHablar, pendienteMision = false, nil, nil, nil
+    pcall(VozGemini_interrumpir)
+    esperando, objetivo = false, nil
+    colaCharla = {}
+    if VozGeminiIndicador then VozGeminiIndicador.modo = nil end
+    pcall(cerrarSesion, p)
+    print("[VozGemini] Moriste: ya no puedes hablar")
+    if VozGeminiDuelo and not sinCuota() then
+        local ok, npc, mensaje = pcall(VozGeminiDuelo.jugadorMurio, p)
+        if ok and npc then reaccionMuerte = { npc = npc, mensaje = mensaje, ms = getTimestampMs() + 1500 } end
+    end
+end)
+
+-- Personaje nuevo: vuelves a poder hablar
+Events.OnCreatePlayer.Add(function()
+    muerto, reaccionMuerte = false, nil
 end)

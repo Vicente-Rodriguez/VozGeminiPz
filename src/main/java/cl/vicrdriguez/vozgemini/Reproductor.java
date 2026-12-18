@@ -14,7 +14,15 @@ public class Reproductor {
     private static volatile boolean sonando = false;
     private static volatile boolean cortado = false; // interrumpido: dejar de sonar YA
 
+    // Colchón: el parlante empieza a sonar recién cuando hay 250 ms de audio guardado. Así, si un pedazo
+    // de audio llega un poco tarde por la red, no queda un hueco a mitad de frase (eso suena "robótico").
+    private static final int BYTES_POR_SEGUNDO = 24000 * 4;
+    private static final int COLCHON = BYTES_POR_SEGUNDO / 4;            // 250 ms
+    private static final int BUFER_LINEA = BYTES_POR_SEGUNDO * 6 / 10;  // 600 ms
+
     private SourceDataLine linea;
+    private boolean empezo = false;
+    private long escritos = 0;
     private float izqAnterior = 1f, derAnterior = 1f;
     private float filtrado = 0f;        // memoria del filtro que apaga los agudos
     private float tapadoAnterior = 0f;
@@ -36,8 +44,10 @@ public class Reproductor {
 
     public synchronized void abrir() throws LineUnavailableException {
         linea = AudioSystem.getSourceDataLine(FORMATO_SALIDA);
-        linea.open(FORMATO_SALIDA, 19200); // ~200 ms de búfer: los cambios se notan rápido
-        linea.start();
+        linea.open(FORMATO_SALIDA, BUFER_LINEA);
+        // No la arrancamos todavía: primero juntamos el colchón (ver reproducir)
+        empezo = false;
+        escritos = 0;
         cortado = false;
         float[] g = ganancias();
         izqAnterior = g[0];
@@ -46,19 +56,64 @@ public class Reproductor {
     }
 
     // Volumen de cada parlante según la posición (paneo de "potencia constante")
+    // y el volumen de las voces que eligió el jugador (100% = normal)
     private static float[] ganancias() {
         double angulo = (paneo + 1) * Math.PI / 4;       // de 0 a 90 grados
         float compensa = (float) Math.sqrt(2);           // para que al centro suene igual que antes
+        float extra = Config.volumen() / 100f;
         return new float[] {
-                (float) (volumen * Math.cos(angulo)) * compensa,
-                (float) (volumen * Math.sin(angulo)) * compensa
+                (float) (volumen * Math.cos(angulo)) * compensa * extra,
+                (float) (volumen * Math.sin(angulo)) * compensa * extra
         };
     }
 
+    // Con el volumen alto, los picos se redondean suave (en vez de cortarse y sonar rotos)
+    private static final float UMBRAL = 22000f;
+
     private static short limitar(float valor) {
+        float a = Math.abs(valor);
+        if (a > UMBRAL) {
+            float rango = Short.MAX_VALUE - UMBRAL;
+            a = UMBRAL + rango * (float) Math.tanh((a - UMBRAL) / rango);
+            valor = Math.copySign(a, valor);
+        }
         if (valor > Short.MAX_VALUE) return Short.MAX_VALUE;
         if (valor < Short.MIN_VALUE) return Short.MIN_VALUE;
         return (short) valor;
+    }
+
+    // Botón "Probar" de la configuración: un par de notas cortas al volumen elegido
+    public static void probarVolumen() {
+        Thread hilo = new Thread(() -> {
+            try {
+                SourceDataLine l = AudioSystem.getSourceDataLine(FORMATO_SALIDA);
+                l.open(FORMATO_SALIDA, 19200);
+                l.start();
+                float extra = Config.volumen() / 100f;
+                int porNota = 24000 * 22 / 100;                 // 0,22 s cada nota
+                double[] notas = { 523.25, 659.25, 783.99 };    // do, mi, sol
+                byte[] salida = new byte[porNota * notas.length * 4];
+                for (int n = 0; n < notas.length; n++) {
+                    for (int i = 0; i < porNota; i++) {
+                        double env = Math.min(1, i / 240.0) * Math.min(1, (porNota - i) / 1200.0);
+                        float s = (float) (Math.sin(2 * Math.PI * notas[n] * i / 24000.0) * 9000 * env) * extra;
+                        short v = limitar(s);
+                        int o = (n * porNota + i) * 4;
+                        salida[o] = (byte) v;
+                        salida[o + 1] = (byte) (v >> 8);
+                        salida[o + 2] = (byte) v;
+                        salida[o + 3] = (byte) (v >> 8);
+                    }
+                }
+                l.write(salida, 0, salida.length);
+                l.drain();
+                l.close();
+            } catch (Exception e) {
+                Log.p("No se pudo probar el volumen: " + e);
+            }
+        }, "VozGemini-probar-volumen");
+        hilo.setDaemon(true);
+        hilo.start();
     }
 
     // pcm: audio mono de 16 bits, como lo manda Gemini
@@ -97,11 +152,21 @@ public class Reproductor {
             derAnterior = meta[1];
             tapadoAnterior = tapadoMeta;
             linea.write(salida, 0, salida.length);
+            escritos += salida.length;
+            if (!empezo && escritos >= COLCHON) {
+                linea.start();
+                empezo = true;
+            }
         }
     }
 
     public synchronized void cerrar() {
         if (linea != null) {
+            // Una frase muy corta que no alcanzó a llenar el colchón: que suene igual
+            if (!empezo && !cortado && escritos > 0) {
+                linea.start();
+                empezo = true;
+            }
             if (cortado) linea.flush(); else linea.drain(); // interrumpido: no esperar a que termine
             linea.close();
             linea = null;

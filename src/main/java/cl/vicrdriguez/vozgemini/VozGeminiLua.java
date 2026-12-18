@@ -44,6 +44,23 @@ public class VozGeminiLua {
         return Config.keyEnmascarada();
     }
 
+    // Volumen de las voces de los NPC, en % (100 = normal)
+    @LuaMethod(name = "VozGemini_volumen", global = true)
+    public static double volumen() {
+        return Config.volumen();
+    }
+
+    @LuaMethod(name = "VozGemini_guardarVolumen", global = true)
+    public static double guardarVolumen(double porcentaje) {
+        Config.guardarVolumen((int) Math.round(porcentaje));
+        return Config.volumen();
+    }
+
+    @LuaMethod(name = "VozGemini_probarVolumen", global = true)
+    public static void probarVolumen() {
+        Reproductor.probarVolumen();
+    }
+
     // "", probando, ok, invalida, cuota, sin_internet
     @LuaMethod(name = "VozGemini_estadoApiKey", global = true)
     public static String estadoApiKey() {
@@ -80,6 +97,12 @@ public class VozGeminiLua {
     @LuaMethod(name = "VozGemini_hablarPorSuCuenta", global = true)
     public static boolean hablarPorSuCuenta(String instrucciones, String voz, String mensaje) {
         return GeminiLive.conversarTexto(mensaje, instrucciones, voz);
+    }
+
+    // Igual, pero el NPC puede usar las herramientas (anotar una misión, curar, abrir la puerta...)
+    @LuaMethod(name = "VozGemini_hablarConFunciones", global = true)
+    public static boolean hablarConFunciones(String instrucciones, String voz, String mensaje) {
+        return GeminiLive.conversarTexto(mensaje, instrucciones, voz, true);
     }
 
     @LuaMethod(name = "VozGemini_obtenerRespuesta", global = true)

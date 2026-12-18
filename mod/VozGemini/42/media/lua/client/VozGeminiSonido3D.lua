@@ -2,7 +2,7 @@
 VozGeminiSonido3D = {}
 local S = VozGeminiSonido3D
 
-S.CERCA = 3    -- hasta 3 casillas: volumen completo
+S.CERCA = 5    -- hasta 5 casillas (distancia de conversación): volumen completo
 S.LEJOS = 25   -- desde 25 casillas: ya no se escucha
 
 local function volumenDelJuego()
@@ -62,7 +62,8 @@ function S.calcular(shell, player)
         local paredes = S.paredesEntre(shell, player)
         if paredes > 0 then tapado = math.min(1, 0.6 + 0.2 * (paredes - 1)) end
     end
-    vol = vol * (1 - 0.45 * tapado) * volumenDelJuego()
+    -- (el volumen general lo eliges en la configuración del mod: Ctrl + K)
+    vol = vol * (1 - 0.45 * tapado)
 
     -- Dirección: en la vista isométrica, "derecha en pantalla" es x - y
     local pan = (dx - dy) / 8

@@ -75,6 +75,10 @@ local function aliados(actor, shell)
     end
     local comp = ProjectALife.Companions
     local dueno = comp ~= nil and seguro(comp.ownerOf, actor) or nil
+    -- Le pediste ayuda y aceptó: pelea contigo, así que cuentas como su aliado
+    if dueno == nil and VozGeminiOrdenes and seguro(VozGeminiOrdenes.ayudando, actor.uid) then
+        dueno = getPlayer and getPlayer() or nil
+    end
     if dueno ~= nil then
         local d = seguro(comp.flatDistance, shell, dueno)
         if d ~= nil and d <= V.AJUSTES.radioAliados then
@@ -153,8 +157,9 @@ local function instalar()
     local originalHorda = loop.hordeCheck
     local retirada = nil
     loop.hordeCheck = function(actor, shell, threat, threatKind, now)
-        local r = originalHorda(actor, shell, threat, threatKind, now)
-        if r ~= nil then return r end
+        local r = { n = 0 }
+        r = (function(...) return { n = select("#", ...), ... } end)(originalHorda(actor, shell, threat, threatKind, now))
+        if r[1] ~= nil then return unpack(r, 1, r.n) end
         if threatKind ~= "zombie" or retirada == nil then return nil end
         local ok, res = pcall(quizasRetirarse, actor, shell, { startRetreat = retirada }, now)
         if ok then return res end

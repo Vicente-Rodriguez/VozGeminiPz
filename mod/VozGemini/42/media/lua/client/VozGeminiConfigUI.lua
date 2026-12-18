@@ -10,7 +10,7 @@ VozGeminiConfigUI = ISPanel:derive("VozGeminiConfigUI")
 local UI = VozGeminiConfigUI
 
 local URL_KEY = "https://aistudio.google.com/api-keys"
-local ANCHO, ALTO = 560, 340
+local ANCHO, ALTO = 560, 400
 local FUENTE = UIFont.Small
 
 local function T(clave, ...)
@@ -144,10 +144,40 @@ function UI:createChildren()
     self.botonCerrar = boton(m + 2 * (ancho + 10), T("cfg_cerrar"), UI.onCerrar)
     y = y + 26 + 14
 
+    -- Volumen de las voces de los NPC: [-] 100% [+] [Probar]
+    self.volumen = ISLabel:new(m, y + 4, alto, "", 1, 1, 1, 1, FUENTE, true)
+    self.volumen:initialise()
+    self:addChild(self.volumen)
+    local function chico(x, ancho, t, fn)
+        local b = ISButton:new(x, y, ancho, 24, t, self, fn)
+        b:initialise()
+        b:instantiate()
+        self:addChild(b)
+        return b
+    end
+    chico(ANCHO - m - 210, 36, "-", UI.onBajarVolumen)
+    chico(ANCHO - m - 168, 36, "+", UI.onSubirVolumen)
+    chico(ANCHO - m - 122, 122, T("cfg_probar"), UI.onProbarVolumen)
+    y = y + 24 + 12
+
     self.estado = texto("", 1, 1, 1)
     -- Qué key está guardada (tapada): si alguna vez cambia sin que tú la cambies, lo vas a notar
     self.actual = texto("", 0.75, 0.75, 0.75)
     texto(T("cfg_privacidad"), 0.6, 0.6, 0.6)
+    texto(T("cfg_atajo"), 0.6, 0.6, 0.6)
+end
+
+-- Volumen: de 10 en 10, entre 0% y 300%
+local function cambiarVolumen(delta)
+    if not VozGemini_volumen or not VozGemini_guardarVolumen then return end
+    local v = math.floor((VozGemini_volumen() or 100) + delta + 0.5)
+    VozGemini_guardarVolumen(math.max(0, math.min(300, v)))
+end
+
+function UI:onBajarVolumen() cambiarVolumen(-10) end
+function UI:onSubirVolumen() cambiarVolumen(10) end
+function UI:onProbarVolumen()
+    if VozGemini_probarVolumen then VozGemini_probarVolumen() end
 end
 
 function UI:mensaje(clave, r, g, b)
@@ -227,6 +257,9 @@ end
 -- Muestra en vivo el resultado de la prueba
 function UI:prerender()
     ISPanel.prerender(self)
+    if self.volumen and VozGemini_volumen then
+        self.volumen:setName(T("cfg_volumen", math.floor((VozGemini_volumen() or 100) + 0.5)))
+    end
     if self.actual then
         local k = VozGemini_keyEnmascarada and VozGemini_keyEnmascarada() or ""
         self.actual:setName(k ~= "" and T("cfg_actual", k) or T("cfg_sin_actual"))
@@ -247,6 +280,12 @@ function VozGeminiConfigUI.abrir()
     v:setAlwaysOnTop(true)
     UI.instancia = v
 end
+
+-- Clic derecho en el mundo: "Gemini Voice: configuracion"
+Events.OnFillWorldObjectContextMenu.Add(function(jugador, menu, objetos, prueba)
+    if prueba then return end
+    pcall(function() menu:addOption(T("cfg_menu"), nil, VozGeminiConfigUI.abrir) end)
+end)
 
 -- Al entrar a la partida: si no hay key, la pedimos
 Events.OnGameStart.Add(function()

@@ -39,10 +39,38 @@ Mod para **Project Zomboid (Build 42)** que reemplaza el chat de texto de **Proj
 - **Abren solo si te ganaste su confianza.** No abren si tienes un arma en la mano y no te conocen bien, ni si hay zombies detrás tuyo. Si abren, todo el grupo te tolera adentro por un rato.
 - **Saben si están a salvo.** Los zombies que están afuera, del otro lado de paredes y puertas cerradas, no los asustan ni los hacen retroceder. Sí reaccionan si uno se mete adentro, si queda una puerta o ventana abierta, o si están golpeando para entrar.
 
+**Volumen de las voces**
+- **Ctrl + K** (o clic derecho > *Gemini Voice: configuracion*) abre la ventana del mod: ahí está tu API key y el **volumen de las voces de los NPC** (de 0% a 300%), con un botón *Probar*.
+- Por encima de 100% los picos se redondean suave para que no suene roto. Se guarda en `Zomboid/VozGemini/opciones.properties`.
+- A distancia de conversación (hasta 5 casillas) se oyen completos; más lejos o detrás de paredes, más bajo.
+
+**Socializan**
+- **Te saludan** cuando llegas a distancia de conversar (unas 7 casillas): a un conocido con confianza y preguntándole cómo le ha ido; a un desconocido preguntándole quién es. Suelen terminar con una pregunta para que les contestes.
+- **Sacan conversación** si están un rato cerca sin hablar: te preguntan de dónde vienes, cuentan algo de su vida, un rumor, se quejan del frío o hacen humor negro. Con quien confían, temas más personales. No repiten los últimos temas.
+- **Se despiden** cuando te vas después de haber conversado.
+- La opción de sandbox *Ganas de hablar* sube o baja cuánto lo hacen (cada iniciativa usa un poco de tu cuota de Gemini).
+
+**Misiones y pedidos de ayuda**
+- Pídeles trabajo (*"¿tienes una tarea para mí?"*) y te dan una **misión que queda registrada en el tablero de tareas de A-Life**, igual que las del mod base: sale en tu diario de misiones con sus pasos, te avisa en pantalla, marca a quien te la dio y, si es de ir a algún lugar, lo marca en el mapa.
+- Pueden pedirte que **traigas algo** (cigarros, comida, agua, vendas, medicinas, pilas, herramientas, alcohol...) o una **tarea** del mod base (despejar una casa, explorar un camino, ver cómo está un vecino, revisar un mirador, recuperar una caja, apagar una alarma).
+- Cuando vuelves con lo pedido, se lo **entregas hablando** ("aquí tienes los cigarros"): te lo quitan del inventario, cobras la recompensa y sube su opinión. También puedes preguntar cómo va o abandonarla.
+- **Te piden ayuda solos**: a gritos si están peleando o los superan los zombies, que los cures si están heridos, o un favor de vez en cuando (que, si aceptas, queda como misión).
+
 **Te hacen caso (si confían en ti)**
 - Puedes darles órdenes con la voz: *"quédate aquí"*, *"no vayas por ahí"*, *"cuidado, hay peligro"*, *"yo me encargo de este zombie"*, *"retrocede"*, *"ven acá"*, *"sígueme"*, *"ya puedes seguir"*. También a todo el grupo: *"quédense todos aquí"*.
 - **El juego decide si obedecen**, según su opinión de ti: un consejo por su propia seguridad lo aceptan con poca confianza (o con ninguna, si de verdad hay zombies); que les mandes cosas, solo si te conocen bien. Tus compañeros siempre obedecen; tus enemigos nunca.
 - Mientras dura la orden **no salen a pelear contra zombies** (salvo que tengan uno encima) y quedan quietos, retroceden o te siguen, con las órdenes de A-Life.
+
+**Duelo**
+- Si muere alguien de su grupo, **lo sienten**: el que está más cerca reacciona en el momento (grita su nombre, llora, se queda en shock); si lo mataste tú, con dolor y rabia. Otro compañero le habla a él, con la voz quebrada.
+- **Si mueres tú**, el NPC que te vio reacciona según lo que pensaba de ti: un amigo llora y se desespera, un enemigo se burla o se alivia, un desconocido queda en shock (o dice que hay que irse antes de que te levantes, si estabas mordido). Otro testigo le responde.
+- **Muerto no se habla**: al morir se corta lo que estuvieras grabando o lo que te estaban diciendo, la tecla de hablar deja de funcionar y ya no te hablan; vuelve a funcionar con tu próximo personaje.
+- Todo el grupo lo recuerda, y quedan **de duelo**: la primera hora de juego con la voz rota, después más callados y tristes durante unas 12 horas. Si sale el tema, hablan de quien murió.
+
+**Pídeles ayuda**
+- *"¡Ayúdame con estos zombies!"*, *"cúbreme"*, *"no me dejes solo"*: si aceptan, vienen a tu lado y **pelean contigo** unos 2 minutos (aunque normalmente solo mirarían). Se arriesgan por ti con opinión 15 o más, o con 5 si de verdad te están atacando; tus compañeros siempre.
+- *"¿Me das algo de comer?"*, *"¿tienes vendas?"*, *"¿me pasas unas balas?"*: si lo tienen y confían en ti, **te lo pasan a tu inventario**. Comida o cigarros piden poca confianza, balas y herramientas mucha; vendas te las dan aunque no te conozcan si estás sangrando. No regalan cosas a cada rato.
+- *"¿Me puedes curar?"*: ver abajo.
 
 **Te curan de verdad**
 - Si estás herido y les pides ayuda (o te ven sangrando y les caes bien), **te vendan las heridas**: primero lo que sangra, después mordidas, heridas profundas, cortes y rasguños (hasta 3 por vez).
@@ -143,6 +171,8 @@ VozGeminiPz/
 │           │   ├── VozGeminiPuertas.lua        # Hablar a través de una puerta y que te abran
 │           │   ├── VozGeminiCurar.lua          # Curarte a ti y a sus compañeros (médicos)
 │           │   ├── VozGeminiOrdenes.lua        # Órdenes: quédate, no vayas, yo me encargo, sígueme...
+│           │   ├── VozGeminiMisiones.lua       # Misiones en el tablero de tareas de A-Life
+│           │   ├── VozGeminiDuelo.lua          # Reaccionan cuando muere alguien de su grupo
 │           │   ├── VozGeminiIndicador.lua      # Indicador en pantalla (grabando / pensando)
 │           │   ├── VozGeminiConfigUI.lua       # Ventana para pegar la API key
 │           │   ├── VozGeminiSituacion.lua      # Qué está pasando alrededor del NPC

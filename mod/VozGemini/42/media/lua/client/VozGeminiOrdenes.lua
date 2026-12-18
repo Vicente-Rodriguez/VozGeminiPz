@@ -22,11 +22,15 @@ O.ORDENES = {
     retrocede       = { ms = 40000,  tipo = "consejo", noPelear = true, que = "retroceder, lejos del peligro" },
     ven_aca         = { ms = 40000,  tipo = "mandato", noPelear = false, que = "ir donde está la persona" },
     sigueme         = { ms = 180000, tipo = "mandato", noPelear = false, que = "seguir a la persona" },
+    ayudame         = { ms = 120000, tipo = "ayuda",   noPelear = false, defender = true,
+        que = "ir donde está la persona y pelear a su lado contra los zombies (cubrirla)" },
     puedes_seguir   = { ms = 0,      tipo = "libre",   que = "volver a lo tuyo" },
 }
 
 -- Confianza mínima (opinión de A-Life) para hacer caso
-O.CONFIANZA = { consejo = 10, consejoConPeligro = 0, mandato = 30, sigueme = 40 }
+O.CONFIANZA = { consejo = 10, consejoConPeligro = 0, mandato = 30, sigueme = 40,
+    ayuda = 15,             -- arriesgarse por ti peleando
+    ayudaEnApuros = 5 }     -- ...menos si te están atacando de verdad (cualquiera con corazón ayuda)
 
 local activas = {} -- uid -> { orden, hastaMs, noPelear, registro de A-Life }
 
@@ -42,6 +46,11 @@ local function dist(a, b)
 end
 
 local function D() return ProjectALife and ProjectALife.DecisionLoop end
+
+-- Guarda TODOS los valores que devuelve una función (aunque alguno sea nil)
+local function empacar(...)
+    return { n = select("#", ...), ... }
+end
 
 -- Le pasa la orden a A-Life (silenciosa: la voz la pone Gemini)
 local function darOrden(uid, record, orden)
@@ -66,9 +75,15 @@ local function quitar(uid)
 end
 
 -- ¿Cuánta confianza hace falta? Más si te tiene rabia acumulada
-local function confianzaNecesaria(def, clave, hayZombies, uid)
-    local base = def.tipo == "consejo" and (hayZombies and O.CONFIANZA.consejoConPeligro or O.CONFIANZA.consejo)
-        or (clave == "sigueme" and O.CONFIANZA.sigueme or O.CONFIANZA.mandato)
+local function confianzaNecesaria(def, clave, hayZombies, uid, enApuros)
+    local base
+    if def.tipo == "consejo" then
+        base = hayZombies and O.CONFIANZA.consejoConPeligro or O.CONFIANZA.consejo
+    elseif def.tipo == "ayuda" then
+        base = enApuros and O.CONFIANZA.ayudaEnApuros or O.CONFIANZA.ayuda
+    else
+        base = clave == "sigueme" and O.CONFIANZA.sigueme or O.CONFIANZA.mandato
+    end
     local tension = VozGeminiConsecuencias and seguro(VozGeminiConsecuencias.tension, uid) or 0
     return base + (tension or 0) * 10
 end
@@ -88,7 +103,9 @@ local function aplicar(npc, player, clave)
     local companero = type(record.memory) == "table" and record.memory.companion ~= nil
     local opinion = seguro(ProjectALife.NpcOpinion.valueOf, record, player) or 0
     local hayZombies = VozGeminiSituacion and (seguro(VozGeminiSituacion.zombies, npc.shell) or 0) > 0
-    local necesita = confianzaNecesaria(def, clave, hayZombies, npc.uid)
+    -- ¿La persona está en apuros? (zombies encima de ella)
+    local enApuros = VozGeminiSituacion and (seguro(VozGeminiSituacion.zombies, player) or 0) > 0
+    local necesita = confianzaNecesaria(def, clave, hayZombies, npc.uid, enApuros)
     if not companero and opinion < necesita then
         return "no_confia", "opinion " .. opinion .. " < " .. necesita
     end
@@ -97,7 +114,7 @@ local function aplicar(npc, player, clave)
     local hasta = ahora + def.ms
     local z = math.floor(npc.shell:getZ())
     local orden
-    if clave == "sigueme" then
+    if clave == "sigueme" or clave == "ayudame" then
         orden = { kind = "follow", player = player, untilMs = hasta, quiet = true, source = "player" }
     elseif clave == "ven_aca" then
         orden = { kind = "hold", anchor = { x = player:getX(), y = player:getY(), z = z }, untilMs = hasta,
@@ -123,7 +140,8 @@ local function aplicar(npc, player, clave)
     end
     local registro = darOrden(npc.uid, record, orden)
     if not registro then return "no_puede", "A-Life no acepto la orden" end
-    activas[npc.uid] = { orden = clave, hastaMs = hasta, noPelear = def.noPelear == true, registro = registro }
+    activas[npc.uid] = { orden = clave, hastaMs = hasta, noPelear = def.noPelear == true, defender = def.defender == true,
+        registro = registro }
     return "obedece", (companero and "companero" or ("opinion " .. opinion))
 end
 
@@ -169,6 +187,9 @@ function O.ordenar(npc, player, clave, aTodos)
             .. " Díselo corto, con tu carácter.)"
     elseif resultado == "hostil" then
         return "hostil", "(Es tu enemiga: no recibes órdenes de ella. Díselo.)"
+    elseif resultado == "no_confia" and def.tipo == "ayuda" then
+        return "no_confia", "(NO vas a arriesgar tu vida por ella: no la conoces lo suficiente. Díselo a tu manera"
+            .. " (o dile que se las arregle sola).)" .. grupo
     elseif resultado == "no_confia" then
         local linea = def.tipo == "consejo"
             and "(NO le haces caso: no la conoces lo suficiente como para fiarte de su consejo. Hazlo a tu manera"
@@ -190,6 +211,12 @@ function O.contexto(npc)
         .. " (por unos " .. quedan .. " segundos más)."
 end
 
+-- ¿Este NPC te está ayudando a pelear? (para el valor ante hordas: cuentas como aliado)
+function O.ayudando(uid)
+    local a = activas[uid]
+    return a ~= nil and a.defender == true and getTimestampMs() < a.hastaMs
+end
+
 function O.activa(uid)
     local a = activas[uid]
     return a and a.orden or nil
@@ -203,13 +230,22 @@ local function instalar()
     if not d or type(d.engagement) ~= "function" then return false end
     if d.VozGeminiOrdenes then return true end
     local original = d.engagement
+    -- OJO: A-Life devuelve DOS cosas (la decisión y sus "facts"): siempre devolvemos todo lo que devuelve,
+    -- cambiando solo la decisión. Si se pierden los facts, A-Life se cae (attempted index: mission of null).
     d.engagement = function(actor, shell, threat, threatKind, state, now)
+        local r = empacar(original(actor, shell, threat, threatKind, state, now))
         local a = actor and activas[actor.uid]
-        if a and a.noPelear and threatKind == "zombie" and getTimestampMs() < a.hastaMs and threat ~= nil then
-            local ok, lejos = pcall(function() return dist(shell, threat) > O.AJUSTES.defensa end)
-            if ok and lejos then return "bypass" end
+        if a and threatKind == "zombie" and threat ~= nil and getTimestampMs() < a.hastaMs then
+            if a.noPelear then
+                -- No sale a pelear (salvo que el zombie esté encima)
+                local ok, lejos = pcall(function() return dist(shell, threat) > O.AJUSTES.defensa end)
+                if ok and lejos then r[1] = "bypass" end
+            elseif a.defender and (r[1] == "watch" or r[1] == "bypass") then
+                -- Le pediste ayuda: pelea en vez de mirar o esquivar (como un compañero de A-Life)
+                r[1] = "defend"
+            end
         end
-        return original(actor, shell, threat, threatKind, state, now)
+        return unpack(r, 1, r.n)
     end
     d.VozGeminiOrdenes = true
     print("[VozGemini] Ordenes instaladas: los NPC te hacen caso segun su confianza.")

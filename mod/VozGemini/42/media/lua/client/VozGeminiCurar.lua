@@ -185,7 +185,9 @@ function C.describirNPC(r)
     if r.suelo then table.insert(t, "está en el suelo, sin poder levantarse") end
     if r.desangra then table.insert(t, "se está desangrando") end
     if #r.partes > 0 then
-        table.insert(t, "tiene " .. table.concat(r.partes, ", ", 1, math.min(#r.partes, 3)) .. " sin vendar")
+        local primeras = {}
+        for i = 1, math.min(#r.partes, 3) do primeras[i] = r.partes[i] end
+        table.insert(t, "tiene " .. table.concat(primeras, ", ") .. " sin vendar")
     end
     if r.vida < C.AJUSTES.vidaBaja then table.insert(t, "tiene muy poca vida (" .. math.floor(r.vida * 100) .. "% de vida)") end
     return table.concat(t, "; ")
@@ -667,8 +669,14 @@ end
 ------------------------------------------------------------------------
 -- Cada tick: avanza los trabajos (llegar, vendar, terminar) y el letrero sobre la cabeza
 ------------------------------------------------------------------------
+-- (el Lua de Project Zomboid no tiene "next": revisamos si hay algo con pairs)
+local function hayTrabajos()
+    for _ in pairs(trabajos) do return true end
+    return false
+end
+
 Events.OnTick.Add(function()
-    if next(trabajos) == nil then return end
+    if not hayTrabajos() then return end
     local ahora = getTimestampMs()
     for _, t in pairs(trabajos) do
         local m, cuerpo = t.medico, cuerpoDe(t.paciente)

@@ -51,26 +51,27 @@ local function instalar()
 
     local originalNote = opinion.note
     opinion.note = function(kind, ref, player, options)
-        local r = originalNote(kind, ref, player, options)
-        if r and RECUERDOS[kind] and player == getPlayer() then
+        local r = { n = 0 }
+        r = (function(...) return { n = select("#", ...), ... } end)(originalNote(kind, ref, player, options))
+        if r[1] and RECUERDOS[kind] and player == getPlayer() then
             local record = seguro(opinion.recordOf, ref)
             if record then recordar(record.uid, RECUERDOS[kind]) end
         end
-        return r
+        return unpack(r, 1, r.n)
     end
 
     -- Mataste a uno de su grupo: todos los sobrevivientes lo recuerdan
     local originalKill = opinion.noteKill
     if type(originalKill) == "function" then
         opinion.noteKill = function(victim, killerKey, killer)
-            local r = originalKill(victim, killerKey, killer)
-            if r and type(victim) == "table" and VozGeminiGrupo then
+            local r = (function(...) return { n = select("#", ...), ... } end)(originalKill(victim, killerKey, killer))
+            if r[1] and type(victim) == "table" and VozGeminiGrupo then
                 local nombre = seguro(ProjectALife.Names.of, victim) or "uno de los nuestros"
                 for _, m in ipairs(VozGeminiGrupo.miembros(victim)) do
                     recordar(m.uid, "Mató a " .. nombre .. ", de nuestro grupo.")
                 end
             end
-            return r
+            return unpack(r, 1, r.n)
         end
     end
     print("[VozGemini] Los NPC recuerdan lo que haces con ellos")
@@ -95,6 +96,68 @@ local function esComida(item)
 end
 
 -- Le pasa al NPC lo que tienes en la mano. Devuelve resultado, línea para Gemini
+-- Te da algo de su inventario (le pediste comida, vendas, balas...). Gemini decide si quiere;
+-- el juego revisa si confía en ti lo suficiente y si de verdad lo tiene.
+H.DAR_CADA_MS = 300000 -- no te regala cosas cada rato (por NPC)
+H.CONFIANZA_DAR = { vendas = 0, desinfectante = 0, medicinas = 10, comida = 10, agua = 5, dulces = 5, cigarros = 5,
+    fuego = 10, cafe = 5, leer = 0, trapos = 0, alcohol = 15, pilas = 15, tablas = 15, clavos = 15,
+    herramientas = 25, municion = 30 }
+local ultimoDar = {}
+
+function H.darObjeto(npc, player, que, cantidad)
+    if not npc or not player then return "sin_efecto", "" end
+    que = tostring(que or "")
+    local cosa = VozGeminiMisiones and VozGeminiMisiones.COSAS[que]
+    if not cosa then return "no_se_que", "(No entendiste qué te pide. Pregúntale.)" end
+    local record = seguro(ProjectALife.ActorRegistry.read, npc.uid) or npc.record
+    if VozGeminiSituacion and seguro(VozGeminiSituacion.hostilidad, npc, player) then
+        return "hostil", "(Es tu enemiga: no le das nada.)"
+    end
+    local companero = type(record.memory) == "table" and record.memory.companion ~= nil
+    local opinion = seguro(ProjectALife.NpcOpinion.valueOf, record, player) or 0
+    local herida = (seguro(function() return player:getBodyDamage():getNumPartsBleeding() end) or 0) > 0
+    local necesita = H.CONFIANZA_DAR[que] or 15
+    if herida and (que == "vendas" or que == "desinfectante" or que == "trapos") then necesita = -10 end
+    if not companero and opinion < necesita then
+        return "no_confia", "(No confías tanto en ella como para darle de lo tuyo, y menos " .. cosa[1]
+            .. ". Niégate a tu manera; quizá a cambio de algo.)"
+    end
+    local ahora = getTimestampMs()
+    if not companero and ahora - (ultimoDar[npc.uid] or -H.DAR_CADA_MS) < H.DAR_CADA_MS then
+        return "ya_diste", "(Ya le diste algo hace poco: no eres una tienda. Díselo.)"
+    end
+    -- ¿Lo tiene?
+    local inv = seguro(function() return npc.shell:getInventory() end)
+    cantidad = math.max(1, math.min(3, math.floor(tonumber(cantidad) or 1)))
+    local dados, nombre = 0, nil
+    for _ = 1, cantidad do
+        local item = nil
+        for _, tipo in ipairs(cosa[3]) do
+            item = inv and seguro(function() return inv:getFirstTypeRecurse(tipo) end)
+            if item then break end
+        end
+        if not item then break end
+        local ok = pcall(function()
+            if npc.shell:getPrimaryHandItem() == item then npc.shell:setPrimaryHandItem(nil) end
+            item:getContainer():Remove(item)
+            player:getInventory():AddItem(item)
+        end)
+        if not ok then break end
+        dados = dados + 1
+        nombre = nombre or seguro(item.getDisplayName, item)
+    end
+    if dados == 0 then
+        return "no_tiene", "(No tienes " .. cosa[1] .. " encima. Díselo; si sabes dónde conseguir, dile.)"
+    end
+    ultimoDar[npc.uid] = ahora
+    local texto = dados .. " " .. tostring(nombre or cosa[1])
+    recordar(npc.uid, "Le di " .. texto .. ".")
+    pcall(function() HaloTextHelper.addText(player, "+ " .. texto, HaloTextHelper.getColorGreen()) end)
+    print("[VozGemini] " .. tostring(npc.nombre or npc.uid) .. " te dio " .. texto .. " (opinion " .. opinion .. ")")
+    return "dado", "(Le das " .. texto .. ": ya está en su inventario. Díselo con tu carácter (que lo cuide, que te"
+        .. " debe una, o de buena gana).)"
+end
+
 function H.recibirObjeto(npc, player)
     if not npc or not player then return "sin_efecto", "" end
     local item = player:getPrimaryHandItem() or player:getSecondaryHandItem()

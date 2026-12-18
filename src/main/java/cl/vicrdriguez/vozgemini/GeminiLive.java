@@ -197,9 +197,15 @@ public class GeminiLive {
     // ===== El NPC habla primero (con un texto que le dice la intención) =====
 
     public static boolean conversarTexto(String mensaje, String instrucciones, String voz) {
+        return conversarTexto(mensaje, instrucciones, voz, false);
+    }
+
+    // conFunciones: el NPC puede usar las herramientas (anotar una misión, curar...) aunque hable por su cuenta.
+    // Solo cuando hace falta: las herramientas ocupan tokens en cada conversación.
+    public static boolean conversarTexto(String mensaje, String instrucciones, String voz, boolean conFunciones) {
         if (ocupado) return false;
         ocupado = true;
-        lanzar(() -> turnoDeTexto(mensaje, instrucciones, voz == null ? "Puck" : voz));
+        lanzar(() -> turnoDeTexto(mensaje, instrucciones, voz == null ? "Puck" : voz, conFunciones));
         return true;
     }
 
@@ -346,10 +352,10 @@ public class GeminiLive {
                         .put("required", new JSONArray().put("motivo")));
         JSONObject orden = new JSONObject()
                 .put("name", "obedecer_orden")
-                .put("description", "Úsala cuando la persona te da una orden o un consejo sobre qué hacer o adónde ir "
+                .put("description", "Úsala cuando la persona te da una orden, un consejo o te pide ayuda para pelear "
                         + "(quédate aquí, no vayas por ahí, cuidado que hay peligro, yo me encargo de este zombie, "
-                        + "retrocede, ven acá, sígueme, ya puedes seguir). El juego decide si le haces caso según tu "
-                        + "confianza en ella: sé coherente con el 'resultado'.")
+                        + "retrocede, ven acá, sígueme, ayúdame con estos, cúbreme, ya puedes seguir). El juego decide "
+                        + "si le haces caso según tu confianza en ella: sé coherente con el 'resultado'.")
                 .put("parameters", new JSONObject()
                         .put("type", "OBJECT")
                         .put("properties", new JSONObject()
@@ -357,15 +363,69 @@ public class GeminiLive {
                                         .put("type", "STRING")
                                         .put("enum", new JSONArray().put("quedate_aqui").put("no_vayas")
                                                 .put("yo_me_encargo").put("retrocede").put("ven_aca")
-                                                .put("sigueme").put("puedes_seguir"))
+                                                .put("sigueme").put("ayudame").put("puedes_seguir"))
                                         .put("description", "Qué te pide. 'no_vayas' también vale para 'cuidado, hay "
-                                                + "peligro por ahí'."))
+                                                + "peligro por ahí'. 'ayudame': que pelees a su lado (ayúdame con "
+                                                + "estos zombies, cúbreme, defiéndeme, no me dejes solo)."))
                                 .put("a_todos", new JSONObject()
                                         .put("type", "BOOLEAN")
                                         .put("description", "true si se lo pide a todo tu grupo (quédense, síganme...).")))
                         .put("required", new JSONArray().put("orden")));
+        JSONObject mision = new JSONObject()
+                .put("name", "mision")
+                .put("description", "Tareas para la persona, que quedan anotadas en su diario. 'dar': le encargas una "
+                        + "(te pidió trabajo DE CUALQUIER FORMA: misión, tarea, pega, '¿necesitas ayuda?', '¿te consigo "
+                        + "algo?'; o le pediste un favor y aceptó). 'entregar': te trae lo pedido o dice que ya cumplió. "
+                        + "'abandonar': se rinde. 'estado': cómo va. El juego decide: sé coherente con el 'resultado'. "
+                        + "Nunca digas que le diste una tarea sin llamar a esta función.")
+                .put("parameters", new JSONObject()
+                        .put("type", "OBJECT")
+                        .put("properties", new JSONObject()
+                                .put("accion", new JSONObject()
+                                        .put("type", "STRING")
+                                        .put("enum", new JSONArray().put("dar").put("entregar").put("abandonar").put("estado")))
+                                .put("tipo", new JSONObject()
+                                        .put("type", "STRING")
+                                        .put("enum", new JSONArray().put("traer").put("despejar_casa").put("explorar")
+                                                .put("revisar_vecino").put("mirador").put("recuperar_caja").put("alarma"))
+                                        .put("description", "Para 'dar': 'traer' (que te traiga algo) o una tarea."))
+                                .put("que_traer", new JSONObject()
+                                        .put("type", "STRING")
+                                        .put("enum", new JSONArray().put("cigarros").put("comida").put("agua").put("vendas")
+                                                .put("medicinas").put("desinfectante").put("alcohol").put("municion")
+                                                .put("pilas").put("tablas").put("clavos").put("herramientas").put("trapos")
+                                                .put("dulces").put("fuego").put("cafe").put("leer"))
+                                        .put("description", "Para 'traer': qué necesitas."))
+                                .put("cantidad", new JSONObject()
+                                        .put("type", "INTEGER")
+                                        .put("description", "Para 'traer': cuántos (1 a 6)."))
+                                .put("recompensa", new JSONObject()
+                                        .put("type", "STRING")
+                                        .put("enum", new JSONArray().put("comida").put("medicinas").put("municion")
+                                                .put("herramientas").put("intercambio").put("construccion"))
+                                        .put("description", "Qué le darías a cambio (opcional).")))
+                        .put("required", new JSONArray().put("accion")));
+        JSONObject dar = new JSONObject()
+                .put("name", "dar_objeto")
+                .put("description", "Úsala si la persona te pide algo tuyo (¿me das comida?, ¿tienes vendas?, "
+                        + "¿me pasas unas balas?) y decides dárselo. El juego revisa si lo tienes y si confías en ella.")
+                .put("parameters", new JSONObject()
+                        .put("type", "OBJECT")
+                        .put("properties", new JSONObject()
+                                .put("que", new JSONObject()
+                                        .put("type", "STRING")
+                                        .put("enum", new JSONArray().put("comida").put("agua").put("vendas")
+                                                .put("medicinas").put("desinfectante").put("cigarros").put("alcohol")
+                                                .put("municion").put("pilas").put("dulces").put("fuego").put("cafe")
+                                                .put("trapos").put("herramientas").put("tablas").put("clavos")
+                                                .put("leer")))
+                                .put("cantidad", new JSONObject()
+                                        .put("type", "INTEGER")
+                                        .put("description", "Cuántos (1 a 3).")))
+                        .put("required", new JSONArray().put("que")));
         return new JSONArray().put(new JSONObject().put("functionDeclarations",
-                new JSONArray().put(decir).put(recordar).put(grupo).put(regalo).put(puerta).put(curar).put(orden)));
+                new JSONArray().put(decir).put(recordar).put(grupo).put(regalo).put(puerta).put(curar).put(orden)
+                        .put(mision).put(dar)));
     }
 
     // ===== Conexión =====
@@ -489,9 +549,10 @@ public class GeminiLive {
         return esperarRespuesta(c);
     }
 
-    private static String turnoDeTexto(String mensaje, String instrucciones, String voz) throws Exception {
+    private static String turnoDeTexto(String mensaje, String instrucciones, String voz, boolean conFunciones)
+            throws Exception {
         if (Config.apiKey() == null) return "(#sin_key)";
-        Conexion c = abrir(instrucciones, voz, false);
+        Conexion c = abrir(instrucciones, voz, conFunciones);
         JSONObject turnoTexto = new JSONObject()
                 .put("role", "user")
                 .put("parts", new JSONArray().put(new JSONObject().put("text", mensaje)));

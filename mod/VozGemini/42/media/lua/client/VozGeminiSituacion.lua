@@ -320,6 +320,16 @@ function S.describir(npc, player)
     seguro(S.estadoNPC, npc, player, lineas)
     seguro(S.estadoJugador, player, lineas, npc.shell)
     seguro(S.ambiente, npc.shell, lineas)
+    -- ¿Está de duelo? (murió un compañero)
+    if VozGeminiDuelo then
+        local duelo = seguro(VozGeminiDuelo.contexto, npc)
+        if duelo then table.insert(lineas, duelo) end
+    end
+    -- Tareas: ¿le encargaste algo? ¿está haciendo una para otro?
+    if VozGeminiMisiones then
+        local mision = seguro(VozGeminiMisiones.contexto, npc, player)
+        if mision then table.insert(lineas, mision) end
+    end
     -- ¿Estás cumpliendo una orden de la persona?
     if VozGeminiOrdenes then
         local orden = seguro(VozGeminiOrdenes.contexto, npc)

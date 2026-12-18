@@ -1,31 +1,89 @@
 -- Director de reacciones: decide CUÁNDO un NPC te habla por su cuenta, mirando lo que pasa.
 -- A-Life saluda poco; esto hace que reaccionen a ti: te ven llegar, te acercas de golpe,
 -- hay un zombie detrás tuyo, estás sangrando, matas un zombie frente a ellos o llevan rato en silencio.
+-- También socializan: te saludan cuando llegas cerca, sacan conversación y se despiden cuando te vas.
 -- Qué dicen lo decide Gemini con su personalidad, su opinión de ti y su situación.
 VozGeminiReacciones = {}
 local R = VozGeminiReacciones
 
 R.AJUSTES = {
     cadaMs        = 1500,    -- cada cuánto revisa
-    radio         = 12,      -- casillas: hasta dónde te "ven"
-    reencuentroMs = 300000,  -- si no te veía hace 5 min, reacciona como si te viera llegar
-    encuentroProb = 70,      -- % de que comente cuando te ve llegar
+    radio         = 14,      -- casillas: hasta dónde te "ven"
+    reencuentroMs = 180000,  -- si no te veía hace 3 min, te saluda de nuevo como si llegaras
+    saludoRadio   = 7,       -- te saluda cuando llegas a esta distancia (la de conversar)
+    saludoProb    = 85,      -- % de que te salude (no todos son simpáticos)
+    saludoVenceMs = 90000,   -- si no llegas cerca en este tiempo, se le pasa
+    despedidaDesde = 9,      -- estuviste cerca, conversaron, y ahora te alejas a esta distancia...
+    despedidaProb = 60,      -- ...% de que se despida
+    conversoMs    = 300000,  -- "conversaron" = en los últimos 5 min
     acercaDesde   = 6,       -- estabas a 6+ casillas...
     acercaHasta   = 3.5,     -- ...y en pocos segundos quedaste a 3.5 o menos
     acercaMs      = 4000,
-    silencioRadio = 5,       -- cerca sin hablar...
-    silencioMs    = 25000,   -- ...durante 25 s
-    charlaProb    = 40,      -- % de que rompa el silencio cada vez que toca
-    charlaCadaMs  = 150000,  -- y como máximo una vez cada 2,5 min por NPC
+    silencioRadio = 6,       -- cerca sin hablar...
+    silencioMs    = 15000,   -- ...durante 15 s
+    charlaProb    = 65,      -- % de que saque conversación cada vez que toca
+    charlaCadaMs  = 80000,   -- y como máximo una vez cada 80 s por NPC
     heridoRadio   = 7,
     heridoCadaMs  = 180000,
     zombieRadio   = 3.5,     -- un zombie así de cerca tuyo...
     zombieCadaMs  = 40000,
+    ayudaRadio    = 15,      -- peleando o superados, te piden ayuda a gritos si estás a esta distancia
+    ayudaCadaMs   = 60000,
+    curarmeCadaMs = 300000,  -- herido, te pide que lo cures (como máximo cada 5 min)
+    favorProb     = 30,      -- % de que una charla sea pedirte un favor (una tarea)
+    favorCadaMs   = 900000,  -- como máximo un favor cada 15 min por NPC
     matarRadio    = 10,
     matarProb     = 35,
 }
 
+-- Temas para sacar conversación (se eligen al azar, sin repetir los últimos con la misma persona)
+R.TEMAS = {
+    { "pregunta", "pregúntale de dónde viene o qué hacía antes del brote" },
+    { "pregunta", "pregúntale cuánto tiempo lleva sobreviviendo sola y cómo lo ha hecho" },
+    { "pregunta", "pregúntale qué anda buscando por aquí o hacia dónde va" },
+    { "pregunta", "pregúntale por algo que lleva puesto o en las manos (su arma, su ropa, su mochila)" },
+    { "contar", "cuéntale algo corto de tu vida antes del brote (tu trabajo, tu familia, tu barrio)" },
+    { "contar", "cuéntale algo que extrañas del mundo de antes" },
+    { "contar", "comenta algo de alguien de tu grupo (por su nombre si lo sabes), o de lo que hacen ustedes aquí" },
+    { "contar", "cuéntale un rumor que escuchaste: otro grupo, algo en la radio, un lugar peligroso o con provisiones" },
+    { "comentar", "comenta algo del lugar donde están, o de lo que estás haciendo ahora mismo" },
+    { "comentar", "comenta la hora, el clima o el frío, como lo haría alguien cansado de esta vida" },
+    { "comentar", "quéjate de algo cotidiano: el hambre, dormir mal, la comida en lata, el ruido de los zombies" },
+    { "comentar", "di algo con humor negro sobre el fin del mundo" },
+    { "plan", "comenta qué necesita tu grupo o qué piensas hacer mañana; quizá pídele una mano" },
+}
+R.TEMAS_AMIGO = {
+    { "pregunta", "pregúntale cómo está de verdad, si ha dormido o comido" },
+    { "contar", "cuéntale algo personal, algo que no le contarías a un desconocido" },
+    { "plan", "propónle algo: ir a buscar algo juntos, cubrirse la espalda, quedarse con ustedes" },
+    { "comentar", "recuérdale algo que pasó entre ustedes (si está en tu memoria) y coméntalo" },
+}
+
+local function elegirTema(e, amigo)
+    local opciones = {}
+    for _, tema in ipairs(R.TEMAS) do table.insert(opciones, tema) end
+    if amigo then for _, tema in ipairs(R.TEMAS_AMIGO) do table.insert(opciones, tema) end end
+    e.temas = e.temas or {}
+    local libres = {}
+    for _, tema in ipairs(opciones) do
+        local usado = false
+        for _, u in ipairs(e.temas) do if u == tema[2] then usado = true end end
+        if not usado then table.insert(libres, tema) end
+    end
+    if #libres == 0 then libres, e.temas = opciones, {} end
+    local tema = libres[ZombRand(#libres) + 1]
+    table.insert(e.temas, tema[2])
+    if #e.temas > 4 then table.remove(e.temas, 1) end
+    return tema
+end
+
 local estado = {}    -- uid -> lo que recuerda de ti
+
+-- ¿Cuándo te pidió un favor este NPC? (si dices "dale" justo después, es que aceptaste)
+function R.pidioFavor(uid)
+    local e = estado[uid]
+    return e and e.favorMs or nil
+end
 local enPuertaDesde = nil  -- desde cuándo estás en la puerta de un lugar con NPC adentro
 local puertaAvisoMs = {}   -- uid -> última vez que te preguntó quién eres desde adentro
 local proximoMs = 0
@@ -162,10 +220,11 @@ function R.revisar(player, puede, sesionUid)
     local herido = sangrando(player)
     local mejor = nil -- { prioridad, ... }
 
-    local function proponer(prioridad, npc, motivo, mensaje, urgente)
+    local function proponer(prioridad, npc, motivo, mensaje, urgente, alElegir, funciones)
         if mejor and mejor.prioridad <= prioridad then return end
         if not puede(npc.uid, urgente) then return end
-        mejor = { prioridad = prioridad, npc = npc, motivo = motivo, mensaje = mensaje, modo = "charla" }
+        mejor = { prioridad = prioridad, npc = npc, motivo = motivo, mensaje = mensaje, modo = "charla",
+            alElegir = alElegir, funciones = funciones }
     end
 
     -- 0) Estás en la puerta de un lugar con gente adentro: alguien te pregunta quién eres
@@ -196,7 +255,13 @@ function R.revisar(player, puede, sesionUid)
         e.vistoMs, e.d = ahora, c.d
 
         local record = c.uid ~= sesionUid and seguro(ProjectALife.TalkMenu.recordFor, c.uid) or nil
+        -- Basta que ÉL te vea (sin paredes de por medio), aunque tú estés mirando a otro lado
         local te_ve = seguro(player.CanSee, player, c.shell)
+        if VozGeminiAlcance and seguro(VozGeminiAlcance.paredesEntre, c.shell, player) == 0 then te_ve = true end
+        -- ¿Están conversando ahora? (para saber si despedirse cuando te vayas)
+        if c.uid == sesionUid then e.conversoMs = ahora end
+        if c.d <= A.saludoRadio then e.cercaMs = ahora end
+        if nuevo then e.porSaludar, e.saludoTirado = ahora, nil end
         if record and te_ve ~= false then
             local npc = { uid = c.uid, shell = c.shell, record = record }
             local hostil = VozGeminiSituacion and seguro(VozGeminiSituacion.hostilidad, npc, player)
@@ -229,6 +294,31 @@ function R.revisar(player, puede, sesionUid)
                     if mejor and mejor.npc == npc then e.zombieMs = ahora end
                 end
 
+                -- 1b) Está peleando contra zombies (o lo superan) y estás cerca: te pide ayuda a gritos
+                local valor = seguro(function() return c.shell:getModData().VozGeminiValor end)
+                local enApuros = ocupado == "fight" or ocupado == "retreat" or ocupado == "flee"
+                    or (type(valor) == "table" and valor.estado == "superado")
+                if enApuros and c.d <= A.ayudaRadio and opinion > -20 and (VozGeminiSituacion == nil
+                        or (seguro(VozGeminiSituacion.zombies, c.shell) or 0) > 0)
+                        and ahora - (e.ayudaMs or -A.ayudaCadaMs) >= A.ayudaCadaMs then
+                    proponer(1, npc, "pide ayuda",
+                        "Estás peleando contra zombies (o son demasiados para ti) y esta persona está a " .. metros
+                        .. " metros. Pídele ayuda a GRITOS, en muy pocas palabras (por ejemplo: \"¡Ayúdame con"
+                        .. " estos!\" o \"¡No me dejes solo!\").", true, function() e.ayudaMs = ahora end)
+                end
+
+                -- 1c) Está herido y no está peleando: te pide que lo cures (o vendas)
+                local heridas = VozGeminiCurar and not ocupado and c.d <= A.saludoRadio
+                    and ahora - (e.curarmeMs or -A.curarmeCadaMs) >= A.curarmeCadaMs
+                    and seguro(VozGeminiCurar.heridasNPC, c.shell) or nil
+                if heridas and heridas.necesita and opinion > -10
+                        and not (VozGeminiCurar.estaCurando and VozGeminiCurar.estaCurando(c.uid)) then
+                    proponer(4, npc, "pide que lo curen",
+                        "Estás herido (" .. VozGeminiCurar.describirNPC(heridas) .. "). Pídele ayuda a esta persona"
+                        .. " en 1 o 2 frases, según cuánto confías en ella: que te cure, o que te dé vendas o algo para"
+                        .. " el dolor.", false, function() e.curarmeMs = ahora end)
+                end
+
                 -- 2) Te acercaste de golpe (y no te tiene confianza)
                 if not ocupado and not companero and opinion < 30 and c.d <= A.acercaHasta
                         and e.lejosMs and ahora - e.lejosMs <= A.acercaMs then
@@ -239,14 +329,29 @@ function R.revisar(player, puede, sesionUid)
                         .. " o si desconfías, dile que se detenga ahí.")
                 end
 
-                -- 3) Te ve llegar
-                if nuevo and not ocupado and tirar(A.encuentroProb) then
-                    local viene = antes == nil and "" or (c.d < antes and ", viene hacia ti" or "")
-                    proponer(3, npc, "te ve llegar",
-                        "Acabas de ver a esta persona a unos " .. metros .. " metros" .. viene .. "."
-                        .. " Reacciona en UNA frase corta, como lo harías tú: si la conoces y te cae bien,"
-                        .. " salúdala con confianza; si es un desconocido, llámale la atención o pregúntale quién es"
-                        .. " y qué busca; si desconfías de ella, adviértele que no se acerque. Nada de saludos genéricos.")
+                -- 3) Saludo: cuando llegas a distancia de conversar (queda pendiente hasta que le toque)
+                if e.porSaludar and ahora - e.porSaludar > A.saludoVenceMs then e.porSaludar = nil end
+                if e.porSaludar and not ocupado and c.d <= A.saludoRadio then
+                    if e.saludoTirado == nil then e.saludoTirado = tirar(A.saludoProb) end
+                    if not e.saludoTirado then
+                        e.porSaludar = nil
+                    else
+                        local conocida = opinion >= 15 or companero
+                        proponer(3, npc, "saludo",
+                            "Te acabas de encontrar con esta persona (está a unos " .. metros .. " metros)."
+                            .. " Salúdala como lo harías tú y empieza una conversación, en 1 o 2 frases cortas:"
+                            .. (conocida
+                                and " ya la conoces y te cae bien: salúdala con confianza (por su nombre si lo sabes)"
+                                    .. " y pregúntale cómo le ha ido o algo de lo que hablaron antes."
+                                or " si es un desconocido, preséntate o pregúntale quién es y qué busca, con la"
+                                    .. " desconfianza o la curiosidad que te corresponda; si desconfías de ella,"
+                                    .. " adviértele que no se acerque más.")
+                            .. " Si no desconfías, termina con una pregunta para que te conteste. Nada genérico.",
+                            false, function()
+                                e.porSaludar, e.saludoTirado, e.saludoMs = nil, nil, ahora
+                                e.cercaDesdeMs = ahora -- el silencio se cuenta desde el saludo
+                            end)
+                    end
                 end
 
                 -- 4) Estás sangrando o muy herido
@@ -257,7 +362,7 @@ function R.revisar(player, puede, sesionUid)
                         "Esta persona está sangrando o muy herida. Coméntaselo en UNA frase con tu carácter:"
                         .. " preocupado, práctico (que se venda la herida, que se cure) o burlón, según tu opinión de ella."
                         .. (opinion >= 20 and " Si te cae bien y está cerca, puedes ofrecerte a curarla tú mismo"
-                            .. " (llama a curar_herida si decides hacerlo)." or ""))
+                            .. " (llama a curar_herida si decides hacerlo)." or ""), false, nil, opinion >= 20)
                 end
 
                 -- 5) Mataste un zombie frente a él
@@ -277,17 +382,53 @@ function R.revisar(player, puede, sesionUid)
                 -- 6) Llevan rato cerca en silencio: saca tema (con "ganas de hablar" en 0, nunca)
                 if not ocupado and opinion > -20 and e.cercaDesdeMs and ahora - e.cercaDesdeMs >= A.silencioMs
                         and ahora - (e.charlaMs or -A.charlaCadaMs) >= A.charlaCadaMs then
-                    if tirar(A.charlaProb) then
+                    local favor = VozGeminiMisiones and opinion >= -5
+                        and ahora - (e.favorMs or -A.favorCadaMs) >= A.favorCadaMs
+                        and not seguro(VozGeminiMisiones.tieneMision, player)
+                    if favor and tirar(A.charlaProb) and ZombRand(100) < A.favorProb then
                         e.charlaMs = ahora
-                        proponer(6, npc, "rompe el silencio",
-                            "Llevan un rato cerca sin hablar. Rompe el silencio tú, con UNA frase natural: algo sobre"
-                            .. " lo que estás haciendo, el lugar, la hora o el clima, un recuerdo de tu vida, o una"
-                            .. " pregunta sobre esta persona. No la saludes de nuevo.")
+                        proponer(6, npc, "pide un favor",
+                            "Pídele un favor a esta persona, natural, en 1 o 2 frases: algo que tú o tu grupo necesitan"
+                            .. " de verdad (que te traiga algo concreto, como cigarros, comida, vendas o pilas; o una"
+                            .. " tarea, como revisar una casa o ver cómo está un vecino). Dile qué le darías a cambio."
+                            .. " Si acepta, llama a mision con accion 'dar'. Si no quiere, no insistas.",
+                            false, function() e.favorMs, e.cercaDesdeMs = ahora, ahora end)
+                    elseif tirar(A.charlaProb) then
+                        e.charlaMs = ahora
+                        local tema = elegirTema(e, opinion >= 25 or companero)
+                        proponer(6, npc, "charla: " .. tema[1],
+                            "Llevan un rato cerca sin hablar. Saca conversación tú, natural, en 1 o 2 frases cortas: "
+                            .. tema[2] .. "." .. (tema[1] == "pregunta" and "" or " Si viene al caso, termina con una"
+                            .. " pregunta para que te conteste.") .. " No la saludes de nuevo ni repitas temas que ya"
+                            .. " hablaron (mira tu memoria). Habla como una persona, no como un narrador.",
+                            false, function() e.cercaDesdeMs = ahora end)
                     else
                         e.charlaMs = ahora - A.charlaCadaMs + 30000 -- vuelve a intentarlo en 30 s
                     end
                 end
             end
+        end
+    end
+
+    -- 7) Te vas después de haber conversado: se despide (una vez)
+    for _, c in ipairs(npcsCerca(player)) do
+        local e = estado[c.uid]
+        if e and e.cercaMs and c.d >= A.despedidaDesde and c.uid ~= sesionUid
+                and ahora - (e.despedidaMs or -A.conversoMs) >= 180000
+                and ahora - math.max(e.conversoMs or 0, e.saludoMs or 0, e.charlaMs or 0) <= A.conversoMs then
+            e.cercaMs = nil
+            local record = seguro(ProjectALife.TalkMenu.recordFor, c.uid)
+            local npc = record and { uid = c.uid, shell = c.shell, record = record }
+            local hostil = npc and VozGeminiSituacion and seguro(VozGeminiSituacion.hostilidad, npc, player)
+            if npc and not hostil and not seguro(ProjectALife.Talk.busyWhy, record, ahora) and tirar(A.despedidaProb) then
+                proponer(7, npc, "despedida",
+                    "La persona con la que estabas hablando se está yendo (ya está a " .. math.floor(c.d + 0.5)
+                    .. " metros). Despídete en UNA frase corta, alzando un poco la voz, según tu carácter y lo que"
+                    .. " piensas de ella (cuídate, vuelve cuando quieras, ojo con tal lugar, o que no vuelva).",
+                    true, function() e.despedidaMs = ahora end) -- "urgente": se despide aunque haya hablado hace poco
+            end
+        elseif e and c.d >= A.despedidaDesde then
+            e.cercaMs = nil
         end
     end
 
@@ -297,5 +438,7 @@ function R.revisar(player, puede, sesionUid)
     end
 
     if not mejor then return nil end
-    return { npc = mejor.npc, mensaje = mejor.mensaje, modo = mejor.modo, motivo = mejor.motivo }
+    if mejor.alElegir then pcall(mejor.alElegir) end
+    return { npc = mejor.npc, mensaje = mejor.mensaje, modo = mejor.modo, motivo = mejor.motivo,
+        funciones = mejor.funciones }
 end

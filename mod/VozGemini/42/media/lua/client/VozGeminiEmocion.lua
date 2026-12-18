@@ -20,7 +20,11 @@ local VOCES = {
     miedo     = "Voz temblorosa e insegura: titubeas, tragas saliva, hablas rápido y bajito, se nota el miedo.",
     cansado   = "Voz cansada y lenta: suspiras, arrastras las palabras, se nota el agotamiento.",
     calido    = "Voz cálida y relajada: hablas con confianza, con una sonrisa en la voz, hasta te ríes un poco.",
-    normal    = "Habla con naturalidad según tu carácter, con matices: no seas plano ni monótono, como una persona real.",
+    normal    = "Habla con naturalidad y fluidez según tu carácter, como en una charla de verdad: ritmo que varía,"
+        .. " pausas donde una persona respira, matices en la entonación. Nunca plano, monótono ni leído.",
+    duelo     = "Voz rota por el duelo: se te quiebra al hablar, sollozas, respiras entrecortado, a ratos te desesperas"
+        .. " o te quedas sin palabras. Hablas despacio, como si cada palabra pesara.",
+    triste    = "Voz apagada y triste: hablas bajo y más lento, sin energía, con suspiros; se nota que perdiste a alguien.",
 }
 
 -- Decide la emoción principal (la más urgente manda)
@@ -46,6 +50,10 @@ function E.emocion(npc, player)
     -- Te está apuntando (enfrentamiento de A-Life)
     if seguro(ProjectALife.Standoff.talking, record, player) == true then return "apuntando" end
 
+    -- Acaba de morir un compañero: duelo crudo (manda sobre casi todo)
+    local duelo = VozGeminiDuelo and seguro(VozGeminiDuelo.estado, npc.uid)
+    if duelo == "crudo" then return "duelo" end
+
     -- Superado por los zombies: retrocede con miedo
     local valor = data.VozGeminiValor
     if type(valor) == "table" and valor.estado == "superado" then return "miedo" end
@@ -61,6 +69,9 @@ function E.emocion(npc, player)
     -- Le tienes tensión acumulada (insultos, amenazas, advertencias ignoradas)
     local tension = VozGeminiConsecuencias and seguro(VozGeminiConsecuencias.tension, npc.uid) or 0
     if tension >= 1 then return "molesto" end
+
+    -- Perdió a alguien hace unas horas: triste
+    if duelo == "triste" then return "triste" end
 
     -- Ánimo según A-Life
     local animo = seguro(ProjectALife.TalkSocial.mood, record, player)
