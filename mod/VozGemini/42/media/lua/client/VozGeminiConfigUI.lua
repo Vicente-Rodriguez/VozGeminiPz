@@ -43,9 +43,33 @@ local function limpiar(texto)
     return (string.gsub(tostring(texto or ""), "%s+", ""))
 end
 
--- ¿Tiene forma de API key de Google? (letras, números, - y _; las de Gemini empiezan con AIza)
-local function pareceKey(key)
-    return #key >= 30 and string.match(key, "^[%w_%-]+$") ~= nil
+-- Saca la key de lo que se pegó, aunque venga con espacios raros, comillas o texto alrededor.
+-- Las keys de Gemini empiezan con "AIza" y siguen con letras, números, - y _
+local LETRAS = "[A-Za-z0-9_%-]"
+local function extraerKey(texto)
+    local t = tostring(texto or "")
+    local k = string.match(t, "AIza" .. LETRAS .. "+")
+    -- Pegada dos veces seguidas: nos quedamos con la primera
+    local segunda = k and string.find(k, "AIza", 5, true)
+    if segunda then k = string.sub(k, 1, segunda - 1) end
+    if k and #k >= 30 then return k end
+    -- Otras keys de Google (por si cambian el formato): un bloque largo de esos caracteres
+    for bloque in string.gmatch(t, LETRAS .. "+") do
+        if #bloque >= 30 then return bloque end
+    end
+    return nil
+end
+
+-- Si no se reconoce, dejamos una pista en el log (nunca la key: solo largo y caracteres raros)
+local function diagnostico(texto)
+    local t = tostring(texto or "")
+    local raros = {}
+    for i = 1, #t do
+        local b = string.byte(t, i)
+        if not string.match(string.sub(t, i, i), LETRAS) and #raros < 8 then table.insert(raros, tostring(b)) end
+    end
+    print("[VozGemini] Key pegada no reconocida: largo " .. #t .. ", empieza con AIza: "
+        .. tostring(string.sub(t, 1, 4) == "AIza") .. ", caracteres raros (codigos): " .. table.concat(raros, " "))
 end
 
 function UI:new()
@@ -137,23 +161,26 @@ end
 -- Pega lo que hay en el portapapeles (por si Ctrl+V no funciona en el cuadro)
 function UI:onPegar()
     local ok, texto = pcall(function() return Clipboard.getClipboard() end)
-    texto = ok and limpiar(texto) or ""
-    if texto == "" then
+    texto = ok and tostring(texto or "") or ""
+    if limpiar(texto) == "" then
         self:mensaje("cfg_portapapeles", 0.95, 0.75, 0.3)
         return
     end
-    self.entrada:setText(texto)
+    -- Si dentro hay una key, ponemos solo la key; si no, lo que haya, para que se vea qué se copió
+    self.entrada:setText(extraerKey(texto) or limpiar(texto))
     self.mensajeFijo = nil
 end
 
 function UI:onGuardar()
     -- getInternalText: el texto real (getText puede devolver otra cosa en cuadros ocultos)
-    local key = limpiar(self.entrada:getInternalText())
-    if key == "" then
+    local pegado = self.entrada:getInternalText()
+    if limpiar(pegado) == "" then
         self:mensaje("cfg_pega", 0.95, 0.75, 0.3)
         return
     end
-    if not pareceKey(key) then
+    local key = extraerKey(pegado)
+    if not key then
+        diagnostico(pegado)
         self:mensaje("cfg_formato", 0.95, 0.35, 0.35)
         return
     end

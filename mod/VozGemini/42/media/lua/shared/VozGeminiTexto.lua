@@ -4,38 +4,39 @@
 VozGeminiTexto = {}
 local X = VozGeminiTexto
 
+-- Los textos en pantalla van sin tildes: el juego no siempre las muestra bien en los textos de mods
 local TEXTOS = {
     es = {
         nadie_cerca     = "(no hay nadie cerca para hablar)",
-        muy_corto       = "(muy corto, mantén apretada la %s mientras hablas)",
+        muy_corto       = "(muy corto, manten apretada la %s mientras hablas)",
         no_interrumpir  = "(no se pudo interrumpir, intenta de nuevo)",
         grabando        = "Grabando: le hablas a %s  (suelta %s)",
-        pensando        = "%s está pensando...",
+        pensando        = "%s esta pensando...",
         alguien         = "alguien",
         el_npc          = "El NPC",
         -- Avisos (vienen de Java como códigos)
-        cuota           = "Cuota de Gemini al límite. Espera un rato o revisa tu plan en aistudio.google.com",
-        key_invalida    = "Tu API key de Gemini no funciona. Pega una nueva en la ventana de configuración.",
+        cuota           = "Cuota de Gemini al limite. Espera un rato o revisa tu plan en aistudio.google.com",
+        key_invalida    = "Tu API key de Gemini no funciona. Pega una nueva en la ventana de configuracion.",
         sin_key         = "Falta tu API key de Gemini: aprieta la tecla de hablar para configurarla.",
-        lento           = "Gemini tardó demasiado en responder.",
-        sin_internet    = "No hay conexión con Gemini. Revisa tu internet.",
+        lento           = "Gemini tardo demasiado en responder.",
+        sin_internet    = "No hay conexion con Gemini. Revisa tu internet.",
         error           = "Error con Gemini: %s",
         -- Ventana de la API key
         cfg_titulo      = "Gemini Voice: conecta tu API key",
-        cfg_intro       = "Para que los NPC hablen necesitas una API key de Gemini (gratis, con límites de uso).",
+        cfg_intro       = "Para que los NPC hablen necesitas una API key de Gemini (gratis, con limites de uso).",
         cfg_paso1       = "1. Presiona \"Conseguir key\": se abre Google AI Studio. Entra con tu cuenta de Google.",
         cfg_paso2       = "2. Presiona \"Create API key\" y copia la key.",
-        cfg_paso3       = "3. Vuelve aquí, presiona \"Pegar\" (o Ctrl+V) y luego \"Guardar y probar\".",
+        cfg_paso3       = "3. Vuelve aqui, presiona \"Pegar\" (o Ctrl+V) y luego \"Guardar y probar\".",
         cfg_pegar       = "Pegar",
         cfg_actual      = "Key guardada ahora: %s",
-        cfg_sin_actual  = "Todavía no hay una key guardada.",
+        cfg_sin_actual  = "Todavia no hay una key guardada.",
         cfg_formato     = "Eso no parece una API key de Gemini: empiezan con AIza y tienen unos 39 caracteres.",
-        cfg_portapapeles= "El portapapeles está vacío: copia la key en la página primero.",
-        cfg_navegador   = "Abre esta página en tu navegador: aistudio.google.com/api-keys",
-        cfg_salir       = "Vas a salir del juego para abrir esta página en tu navegador:\n\n%s\n\n"
-            .. "Es la página oficial de Google para crear tu API key.\n"
-            .. "Revisa que la dirección empiece con https://aistudio.google.com\n"
-            .. "y nunca compartas tu key con nadie.\n\n¿Abrir la página?",
+        cfg_portapapeles= "El portapapeles esta vacio: copia la key en la pagina primero.",
+        cfg_navegador   = "Abre esta pagina en tu navegador: aistudio.google.com/api-keys",
+        cfg_salir       = "Vas a salir del juego para abrir esta pagina en tu navegador:\n\n%s\n\n"
+            .. "Es la pagina oficial de Google para crear tu API key.\n"
+            .. "Revisa que la direccion empiece con https://aistudio.google.com\n"
+            .. "y nunca compartas tu key con nadie.\n\nAbrir la pagina?",
         cfg_conseguir   = "Conseguir key",
         cfg_guardar     = "Guardar y probar",
         cfg_cerrar      = "Cerrar",
@@ -43,9 +44,9 @@ local TEXTOS = {
         cfg_no_guardo   = "No se pudo guardar la key en tu PC.",
         cfg_privacidad  = "La key se guarda solo en tu PC (Zomboid/VozGemini/config.properties).",
         cfg_probando    = "Probando la key...",
-        cfg_ok          = "Funciona. Ya puedes hablar con los NPC (mantén la tecla de hablar).",
+        cfg_ok          = "Funciona. Ya puedes hablar con los NPC (manten la tecla de hablar).",
         cfg_invalida    = "Esa key no funciona. Revisa que la hayas copiado completa.",
-        cfg_cuota       = "La key es válida, pero su cuota está al límite por ahora.",
+        cfg_cuota       = "La key es valida, pero su cuota esta al limite por ahora.",
         cfg_sin_internet= "No se pudo conectar con Google. Revisa tu internet.",
     },
     en = {
