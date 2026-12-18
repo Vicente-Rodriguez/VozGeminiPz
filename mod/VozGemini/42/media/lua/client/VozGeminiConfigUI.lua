@@ -104,11 +104,17 @@ function UI:createChildren()
     texto(T("cfg_paso3"))
     y = y + 6
 
-    -- La key se ve mientras la pegas (oculta confundía: parecía que no se pegaba)
-    self.entrada = ISTextEntryBox:new("", m, y, ANCHO - 2 * m - 90, 26)
+    -- La key queda oculta (••••) por defecto; "Mostrar" la deja ver para revisarla.
+    -- Siempre se guarda el texto real (getInternalText), esté oculta o no.
+    self.entrada = ISTextEntryBox:new("", m, y, ANCHO - 2 * m - 180, 26)
     self.entrada:initialise()
     self.entrada:instantiate()
+    self.entrada:setMasked(true)
     self:addChild(self.entrada)
+    self.botonVer = ISButton:new(ANCHO - m - 170, y, 80, 26, T("cfg_mostrar"), self, UI.onVer)
+    self.botonVer:initialise()
+    self.botonVer:instantiate()
+    self:addChild(self.botonVer)
     local pegar = ISButton:new(ANCHO - m - 80, y, 80, 26, T("cfg_pegar"), self, UI.onPegar)
     pegar:initialise()
     pegar:instantiate()
@@ -158,6 +164,13 @@ function UI:onConfirmarSalida(boton)
     if not (ok and abrio) then self:mensaje("cfg_navegador", 0.95, 0.75, 0.3) end
 end
 
+-- Mostrar u ocultar la key en el cuadro
+function UI:onVer()
+    local oculta = not self.entrada:isMasked()
+    self.entrada:setMasked(oculta)
+    self.botonVer:setTitle(oculta and T("cfg_mostrar") or T("cfg_ocultar"))
+end
+
 -- Pega lo que hay en el portapapeles (por si Ctrl+V no funciona en el cuadro)
 function UI:onPegar()
     local ok, texto = pcall(function() return Clipboard.getClipboard() end)
@@ -187,6 +200,9 @@ function UI:onGuardar()
     self.mensajeFijo = nil
     if VozGemini_guardarApiKey(key) then
         self.entrada:setText("")
+        -- Después de guardar, vuelve a quedar oculta
+        self.entrada:setMasked(true)
+        self.botonVer:setTitle(T("cfg_mostrar"))
     else
         self:mensaje("cfg_no_guardo", 0.95, 0.35, 0.35)
     end
