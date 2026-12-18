@@ -295,8 +295,27 @@ local function activas()
     return not VozGeminiOpciones or VozGeminiOpciones.valor("Consecuencias") ~= false
 end
 
+C.AMABLE_SUBE    = 2       -- hablarle bien sube un poco su opinión de ti...
+C.AMABLE_TOPE    = 30      -- ...hasta este punto (para más confianza, hay que hacer cosas, no solo hablar)
+C.AMABLE_CADA_MS = 180000  -- ...como máximo una vez cada 3 minutos por NPC
+local ultimaAmabilidad = {}
+
+local function amable(npc, player)
+    local record = registroDe(npc)
+    local valor = seguro(ProjectALife.NpcOpinion.valueOf, record, player) or 0
+    local ahora = getTimestampMs()
+    if valor >= C.AMABLE_TOPE or ahora - (ultimaAmabilidad[npc.uid] or -C.AMABLE_CADA_MS) < C.AMABLE_CADA_MS then
+        return nil, nil
+    end
+    ultimaAmabilidad[npc.uid] = ahora
+    bajarTension(npc, 0.5)
+    C.bajarOpinion(npc, player, C.AMABLE_SUBE, "You were kind to them.")
+    return "Te habló con amabilidad: te cae un poco mejor.", nil
+end
+
 function C.porTono(npc, player, tono)
     if not activas() then return nil, nil end
+    if tono == "amable" and npc and player then return amable(npc, player) end
     if (tono == "suplica" or tono == "disculpa") and npc and player then
         return calmar(npc, player, tono)
     end

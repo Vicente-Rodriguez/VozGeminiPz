@@ -33,6 +33,15 @@ public class GeminiLive {
     private static volatile String loQueDijo = null;   // lo que dijo el jugador
     private static volatile boolean ocupado = false;
 
+    // Cuota: si Gemini dice que se acabó, pausamos lo automático un rato (las iniciativas no gastan intentos)
+    public static final String AVISO_CUOTA = "(Cuota de Gemini al límite. Espera un rato o revisa tu plan en aistudio.google.com)";
+    private static final long PAUSA_CUOTA_MS = 60000;
+    private static volatile long cuotaAgotadaMs = 0;
+
+    public static boolean cuotaAgotada() {
+        return System.currentTimeMillis() - cuotaAgotadaMs < PAUSA_CUOTA_MS;
+    }
+
     // Conexión actual y funciones que Gemini pidió ejecutar (las ejecuta Lua en el juego)
     private static volatile WebSocket conexion = null;
     private static final ConcurrentLinkedQueue<JSONObject> acciones = new ConcurrentLinkedQueue<>();
@@ -70,6 +79,18 @@ public class GeminiLive {
         if (accionActual == null) return null;
         JSONObject args = accionActual.optJSONObject("args");
         return args == null ? "" : args.optString("frase", "");
+    }
+
+    // Qué función pidió Gemini: "decir_en_el_juego" o "contarle_al_grupo"
+    public static String accionNombre() {
+        return accionActual == null ? "" : accionActual.optString("name", "");
+    }
+
+    // Un parámetro cualquiera de la función pedida (o "" si no viene)
+    public static String accionArg(String nombre) {
+        if (accionActual == null) return "";
+        JSONObject args = accionActual.optJSONObject("args");
+        return args == null ? "" : args.optString(nombre, "");
     }
 
     // Cómo le habló el jugador al NPC según Gemini (amable, neutral, grosero, insulto, amenaza...)
@@ -158,6 +179,11 @@ public class GeminiLive {
             } catch (Exception e) {
                 String aviso = traducirError(e);
                 System.out.println("[VozGemini] Error con Gemini: " + e);
+                if (AVISO_CUOTA.equals(aviso)) {
+                    cuotaAgotadaMs = System.currentTimeMillis();
+                    System.out.println("[VozGemini] Cuota de Gemini al limite: pauso las iniciativas por "
+                            + (PAUSA_CUOTA_MS / 1000) + " s");
+                }
                 respuesta = aviso;
             } finally {
                 conexion = null;
@@ -173,8 +199,9 @@ public class GeminiLive {
         Throwable causa = e;
         while (causa.getCause() != null && causa.getCause() != causa) causa = causa.getCause();
         String t = (String.valueOf(e.getMessage()) + " " + causa.getMessage()).toLowerCase();
-        if (t.contains("quota") || t.contains("exhausted") || t.contains("rate limit") || t.contains("429"))
-            return "(Se acabó tu cuota de Gemini por ahora. Espera un rato o revisa tu plan en aistudio.google.com)";
+        if (t.contains("quota") || t.contains("exhausted") || t.contains("rate limit") || t.contains("rate_limit")
+                || t.contains("too many requests") || t.contains("429"))
+            return AVISO_CUOTA;
         if (t.contains("api key") || t.contains("api_key") || t.contains("permission") || t.contains("unauthenticated"))
             return "(Tu API key de Gemini no es válida. Revísala en Zomboid/VozGemini/config.properties)";
         if (causa instanceof TimeoutException)
@@ -190,53 +217,68 @@ public class GeminiLive {
     private static JSONArray herramientas() {
         JSONObject decir = new JSONObject()
                 .put("name", "decir_en_el_juego")
-                .put("description", "Pasa al juego lo que el jugador te acaba de decir, para que se apliquen sus efectos "
-                        + "(presentarte, reputación, caminar juntos, unirse al grupo, trabajos, órdenes). "
-                        + "Llámala SIEMPRE una sola vez, antes de responder.")
+                .put("description", "Pasa al juego lo que te dijo el jugador para aplicar sus efectos "
+                        + "(presentarte, reputación, unirse, trabajos, órdenes). Siempre, una vez, antes de responder.")
                 .put("parameters", new JSONObject()
                         .put("type", "OBJECT")
                         .put("properties", new JSONObject()
                                 .put("frase", new JSONObject()
                                         .put("type", "STRING")
-                                        .put("description", "Lo que dijo el jugador, reescrito como una frase corta y simple "
-                                                + "en inglés, como la escribiría en un chat. Ejemplos: 'what is your name', "
-                                                + "'walk with me', 'can i join your group', 'go away', 'you are an idiot', "
-                                                + "'thanks', 'yes', 'no'. Si ruega o se rinde, usa frases como 'please don't shoot, i'm leaving' "
-                                                + "u 'okay okay, it's down, i give up'."))
+                                        .put("description", "Lo que dijo, como frase corta de chat en inglés: 'what is your name', "
+                                                + "'walk with me', 'can i join your group', 'go away', 'thanks'. Si ruega o se rinde: "
+                                                + "'please don't shoot, i'm leaving'."))
                                 .put("opcion_menu", new JSONObject()
                                         .put("type", "STRING")
-                                        .put("description", "Si lo que pidió el jugador coincide con una de las OPCIONES ESPECIALES "
-                                                + "listadas en tus instrucciones (trabajos, misiones, encargos, órdenes, reportes), "
-                                                + "el código de esa opción, por ejemplo 'TK_WORK_MAN'. Si no coincide con ninguna, "
-                                                + "déjalo vacío."))
+                                        .put("description", "Código de la OPCIÓN ESPECIAL de tus instrucciones que pidió "
+                                                + "(ej. 'TK_WORK_MAN'), o vacío."))
                                 .put("tono", new JSONObject()
                                         .put("type", "STRING")
                                         .put("enum", new JSONArray().put("amable").put("neutral").put("grosero")
                                                 .put("insulto").put("amenaza").put("suplica").put("disculpa"))
-                                        .put("description", "Cómo te habló el jugador A TI: 'amable', 'neutral', "
-                                                + "'grosero' (descortés o despectivo), 'insulto' (te ofendió con "
-                                                + "insultos), 'amenaza' (amenazó con hacerte daño), 'suplica' (te ruega "
-                                                + "que no le hagas daño, pide clemencia, se rinde o te ruega que lo dejes "
-                                                + "en paz) o 'disculpa' (te pide perdón o intenta calmar las cosas). "
-                                                + "Si solo dijo garabatos al aire, sin ser contra ti, es 'neutral'.")))
+                                        .put("description", "Cómo te habló A TI. 'suplica': ruega clemencia, se rinde o pide "
+                                                + "que lo dejes en paz. 'disculpa': pide perdón o calma las cosas. Garabatos al aire, "
+                                                + "no contra ti: 'neutral'.")))
                         .put("required", new JSONArray().put("frase").put("tono")));
         JSONObject recordar = new JSONObject()
                 .put("name", "recordar")
-                .put("description", "Guarda para siempre un hecho IMPORTANTE sobre esta persona o sobre lo que pasó entre "
-                        + "ustedes: su nombre si te lo dijo, de dónde viene, si te ayudó, te salvó, te robó, te mintió, "
-                        + "te prometió algo o te pidió algo importante. NO la uses para charla normal. Puedes llamarla "
-                        + "junto con decir_en_el_juego.")
+                .put("description", "Guarda para siempre un hecho IMPORTANTE de esta persona (su nombre, te ayudó, "
+                        + "te robó, te mintió, te prometió algo). No para charla normal.")
                 .put("parameters", new JSONObject()
                         .put("type", "OBJECT")
                         .put("properties", new JSONObject()
                                 .put("hecho", new JSONObject()
                                         .put("type", "STRING")
-                                        .put("description", "El hecho, corto y en español, en tercera persona. "
-                                                + "Ejemplos: 'Se llama Vicente', 'Me salvó de tres zombies en la gasolinera', "
-                                                + "'Prometió traerme vendas'.")))
+                                        .put("description", "Corto, en español. Ej: 'Se llama Vicente'.")))
                         .put("required", new JSONArray().put("hecho")));
+        JSONObject grupo = new JSONObject()
+                .put("name", "contarle_al_grupo")
+                .put("description", "Le cuentas algo de esta persona a tu grupo: porque te lo pide (que es inofensiva...) "
+                        + "o porque tú quieres hablar bien de ella o advertirles. El juego decide si aceptas según tu "
+                        + "confianza: sé coherente con el 'resultado'.")
+                .put("parameters", new JSONObject()
+                        .put("type", "OBJECT")
+                        .put("properties", new JSONObject()
+                                .put("mensaje", new JSONObject()
+                                        .put("type", "STRING")
+                                        .put("description", "Lo que les contarás, corto y en español."))
+                                .put("sobre_la_persona", new JSONObject()
+                                        .put("type", "STRING")
+                                        .put("enum", new JSONArray().put("a_favor").put("en_contra").put("informacion"))
+                                        .put("description", "a_favor, en_contra o solo informacion.")))
+                        .put("required", new JSONArray().put("mensaje").put("sobre_la_persona")));
+        JSONObject regalo = new JSONObject()
+                .put("name", "recibir_objeto")
+                .put("description", "Aceptas algo que la persona te entrega de su mano (comida, vendas, un arma...). "
+                        + "Si no lo quieres, no la llames.")
+                .put("parameters", new JSONObject()
+                        .put("type", "OBJECT")
+                        .put("properties", new JSONObject()
+                                .put("que_ofrece", new JSONObject()
+                                        .put("type", "STRING")
+                                        .put("description", "Lo que dice que te da.")))
+                        .put("required", new JSONArray().put("que_ofrece")));
         return new JSONArray().put(new JSONObject().put("functionDeclarations",
-                new JSONArray().put(decir).put(recordar)));
+                new JSONArray().put(decir).put(recordar).put(grupo).put(regalo)));
     }
 
     // ===== Conexión =====

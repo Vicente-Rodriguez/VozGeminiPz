@@ -9,6 +9,7 @@ local POR_DEFECTO = {
     Consecuencias = true,
     ValorAnteHordas = true,
     ZombiesPorLuchador = 3,
+    Depuracion = false,
 }
 
 function VozGeminiOpciones.valor(nombre)

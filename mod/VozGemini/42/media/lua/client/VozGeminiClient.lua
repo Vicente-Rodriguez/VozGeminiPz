@@ -1,5 +1,27 @@
 -- Voz Gemini: habla por voz con los NPCs de Project A-Life
-local TECLA = Keyboard.KEY_K
+-- La tecla para hablar se cambia en Opciones > Teclas (sección "Voz Gemini"). Por defecto, K.
+local NOMBRE_TECLA = "VozGemini_Hablar"
+local function registrarTecla()
+    if type(keyBinding) ~= "table" then return end
+    for _, b in ipairs(keyBinding) do
+        if b.value == NOMBRE_TECLA then return end
+    end
+    table.insert(keyBinding, { value = "[VozGemini]" })
+    table.insert(keyBinding, { value = NOMBRE_TECLA, key = Keyboard.KEY_K })
+end
+registrarTecla()
+
+local function tecla()
+    local ok, k = pcall(function() return getCore():getKey(NOMBRE_TECLA) end)
+    if ok and type(k) == "number" and k > 0 then return k end
+    return Keyboard.KEY_K
+end
+
+local function nombreTecla()
+    local ok, n = pcall(Keyboard.getKeyName, tecla())
+    if ok and type(n) == "string" and n ~= "" then return n end
+    return "K"
+end
 
 -- Cada cuánto pueden hablarte los NPCs por su cuenta (en milisegundos)
 local ESPERA_POR_NPC = 45000   -- el mismo NPC, máximo una vez cada 45 segundos
@@ -22,75 +44,58 @@ local function liberarTeclaDeALife()
     if not Ux or Ux.vozGeminiLibero then return end
     local original = Ux.boundK
     Ux.boundK = function(key)
-        if key == TECLA then return false end
+        if key == tecla() then return false end
         return original(key)
     end
     Ux.vozGeminiLibero = true
-    print("[VozGemini] La tecla K ahora es solo para hablar por voz")
+    print("[VozGemini] La tecla " .. nombreTecla() .. " ahora es solo para hablar por voz")
 end
 Events.OnGameStart.Add(liberarTeclaDeALife)
 
 local VOCES_HOMBRE = { "Puck", "Charon", "Fenrir", "Orus" }
 local VOCES_MUJER  = { "Kore", "Aoede", "Leda", "Zephyr" }
 
-local REGLAS_BASE = "\n- Responde siempre en español, en primera persona, como hablaría tu personaje en voz alta."
-    .. "\n- Eres una persona real en el apocalipsis, NO un asistente. Nunca digas cosas como"
-    .. " \"¿en qué te puedo ayudar?\" o \"claro, con gusto\". Puedes ser seco, dudar o cambiar de tema."
-    .. "\n- Una o dos frases cortas. No narres acciones ni describas lo que haces."
-    .. "\n- No repitas la pregunta de la persona ni le resumas lo que dijo."
-    .. "\n- Tu tono de voz SIEMPRE tiene emoción (miedo, rabia, cansancio, alivio, desconfianza, alegría):"
-    .. " sigue la sección CÓMO SUENA TU VOZ AHORA."
-    .. "\n- Si te nace, hazle una pregunta de vuelta (quién es, de dónde viene, si vio algo raro),"
-    .. " como haría alguien curioso."
-    .. "\n- Habla de tu vida y tu personalidad cuando venga al caso, pero sin contarle todo a un desconocido."
-    .. "\n- Cuánto confías en esta persona depende de tu opinión de ella y de cómo te ha tratado:"
-    .. " si te cae bien, hablas con confianza; si no la conoces, con cautela; si te hizo daño, con hostilidad."
-    .. "\n- No inventes nada que contradiga lo que sabes de tu vida, tu grupo o tus recuerdos."
-    .. " Si no sabes algo, responde de forma vaga o evasiva."
-    .. "\n\nEJEMPLOS DE CÓMO HABLAR:"
-    .. "\n- Mal: \"Hola, soy Mike. ¿En qué puedo ayudarte?\"  Bien: \"Hey. Hace días que no veía a nadie vivo por aquí.\""
-    .. "\n- Mal: \"Estoy ocupado en este momento.\"  Bien: \"¡Ahora no! ¡Vienen tres por tu derecha!\""
-    .. "\n- Mal: \"No tengo información sobre eso.\"  Bien: \"Ni idea. Y aunque supiera, no te conozco.\""
-    .. "\n- Mal: \"Antes del brote yo era profesor.\"  Bien: \"Antes corregía pruebas... ahora cuento balas.\""
+-- Reglas comunes (cortas: cada token cuenta para la cuota de la API)
+local REGLAS_BASE = "\n- Español, primera persona, como hablarías en voz alta. Una o dos frases cortas:"
+    .. " sin narrar acciones ni repetir lo que te dijeron."
+    .. "\n- Eres una persona real en el apocalipsis, no un asistente: puedes ser seco, dudar o cambiar de tema."
+    .. " Tu voz siempre tiene emoción (sigue CÓMO SUENA TU VOZ)."
+    .. "\n- Confías según tu opinión de esta persona: con confianza si te cae bien, con cautela si no la conoces,"
+    .. " con hostilidad si te hizo daño. A veces pregúntale algo de vuelta."
+    .. "\n- Habla de tu vida solo cuando venga al caso. No contradigas tu vida, tu grupo ni tus recuerdos;"
+    .. " si no sabes algo, sé vago."
+    .. "\n- Así no: \"Hola, ¿en qué te ayudo?\", \"Estoy ocupado\". Así sí: \"Hey. Hace días que no veía a nadie"
+    .. " vivo.\", \"¡Ahora no! ¡Vienen tres por tu derecha!\""
 
 -- Garabatos: se agrega según la opción de sandbox, en cada conversación
-local REGLAS_GROSERIAS = "LENGUAJE:"
-    .. "\n- Puedes decir garabatos y groserías cuando tu personaje lo haría de verdad: con rabia, miedo,"
-    .. " dolor o en combate. Mientras más rudo sea tu personaje (saqueador, pandillero, ex recluso),"
-    .. " más groserías usa; alguien tranquilo o asustado usa pocas."
-    .. "\n- Nunca insultes por raza, religión, origen, género u orientación sexual."
-local REGLAS_SIN_GROSERIAS = "LENGUAJE:\n- No digas garabatos ni groserías, aunque estés enojado o asustado."
+local REGLAS_GROSERIAS = "LENGUAJE: puedes decir garabatos cuando tu personaje lo haría (rabia, miedo, dolor,"
+    .. " combate); más si eres rudo (saqueador, pandillero, ex recluso). Nunca insultes por raza, religión,"
+    .. " origen, género u orientación sexual."
+local REGLAS_SIN_GROSERIAS = "LENGUAJE: no digas garabatos ni groserías."
 
 -- Cuando el jugador te habla
 local REGLAS = "REGLAS:"
-    .. "\n- Antes de responder, llama a la función decir_en_el_juego con lo que te dijo la persona."
-    .. "\n- La función te devuelve 'resultado' y 'lo_que_diria_el_juego': es lo que tu personaje decidió"
-    .. " según el juego (aceptar, negarse, presentarse, enojarse, ignorar...). Tu respuesta DEBE ser coherente"
-    .. " con eso, dicha con tus propias palabras. Nunca menciones el juego ni la función."
-    .. "\n- Si el resultado es 'busy', estás demasiado ocupado para conversar: responde corto y concreto"
-    .. " con lo que estás haciendo según tu SITUACIÓN (contra qué peleas, por dónde, qué defiendes)."
-    .. "\n- Si 'lo_que_diria_el_juego' empieza con un texto entre paréntesis (por ejemplo, que te insultó o"
-    .. " te amenazó), es cómo te afectó lo que te dijo: reacciona a eso con tu personalidad (enojo, miedo, desprecio)."
-    .. "\n- Si pasa algo importante (te dice su nombre, te ayuda, te roba, te promete algo), llama también a la"
-    .. " función recordar para no olvidarlo nunca."
-    .. "\n- Si la persona se despide o te pide que te vayas, la conversación TERMINA: despídete en pocas palabras"
-    .. " según tu opinión de ella (\"Cuídate allá afuera\", \"Sí, sí, ándate\") y no le hagas más preguntas."
+    .. "\n- Primero llama a decir_en_el_juego con lo que te dijo. Responde coherente con su 'resultado' y"
+    .. " 'lo_que_diria_el_juego', con tus palabras. Un texto entre paréntesis es cómo te afectó: reacciona a eso."
+    .. " Si es 'busy', responde corto y concreto con lo que estás haciendo."
+    .. "\n- Llama también a: recordar (algo importante: su nombre, te ayudó, te robó, te prometió algo),"
+    .. " contarle_al_grupo (te pide hablarle a tu grupo, o quieres advertirles; si sale 'no_confias', niégate)"
+    .. " y recibir_objeto (te entrega algo y lo aceptas)."
+    .. "\n- Si se despide o te pide que te vayas, despídete corto según tu opinión y no preguntes más."
+    .. "\n- Nunca menciones el juego ni las funciones."
     .. REGLAS_BASE
 
 -- Cuando tú le hablas primero al jugador
 local REGLAS_INICIATIVA = "REGLAS:"
-    .. "\n- Tú empiezas a hablarle a esta persona. El mensaje te dice la intención, no las palabras exactas."
-    .. "\n- Mira tus conversaciones anteriores con ella: NO repitas lo mismo que ya le dijiste."
-    .. " Si ya le advertiste y sigue cerca sin hacerte nada, cambia: pregúntale qué quiere, relájate un poco,"
-    .. " o sube el tono si de verdad te parece una amenaza."
-    .. "\n- Nunca menciones el juego ni el mensaje."
+    .. "\n- Tú le hablas primero. El mensaje te da la intención, no las palabras. Nunca lo menciones."
+    .. "\n- No repitas lo que ya le dijiste antes. Si ya le advertiste y sigue cerca sin hacerte nada, cambia:"
+    .. " pregúntale qué quiere, relájate, o sube el tono si de verdad es una amenaza."
     .. REGLAS_BASE
 
 -- Cuando dos NPCs conversan entre ellos cerca tuyo
 local REGLAS_CHARLA = "REGLAS:"
-    .. "\n- Estás conversando con otro sobreviviente que está contigo, NO con el jugador."
-    .. "\n- El mensaje te dice la intención; dilo con tus palabras, natural, como entre compañeros."
-    .. "\n- Una sola frase corta. Nunca menciones el juego ni el mensaje."
+    .. "\n- Le hablas a otro sobreviviente que está contigo, NO al jugador. El mensaje te da la intención:"
+    .. " dilo natural, como entre compañeros, en una frase corta. Nunca lo menciones."
     .. REGLAS_BASE
 
 local grabando = false
@@ -261,8 +266,30 @@ local function armarInstrucciones(npc, player, reglas)
     -- La dirección de voz va al final: lo último que lee el modelo es lo que más respeta
     if VozGeminiEmocion then agregar(partes, seguro(VozGeminiEmocion.describir, npc, player)) end
     local texto = table.concat(partes, "\n\n")
-    print("[VozGemini] Instrucciones para " .. npc.nombre .. ":\n" .. texto)
+    -- En el log solo el tamaño; el texto completo solo en modo depuración (opciones de sandbox)
+    print("[VozGemini] Instrucciones para " .. npc.nombre .. ": " .. #texto .. " caracteres (~"
+        .. math.floor(#texto / 3.6) .. " tokens)")
+    if opcion("Depuracion", false) then print(texto) end
     return texto
+end
+
+-- Avisos del mod (cuota, API key, sin internet): texto rojo grande sobre el jugador
+local ultimoAviso, ultimoAvisoMs = nil, 0
+local function avisar(texto)
+    local ahora = getTimestampMs()
+    if texto == ultimoAviso and ahora - ultimoAvisoMs < 30000 then return end -- no repetirlo a cada rato
+    ultimoAviso, ultimoAvisoMs = texto, ahora
+    print("[VozGemini] Aviso: " .. texto)
+    local player = getPlayer()
+    if not player then return end
+    local limpio = string.gsub(texto, "^%((.*)%)$", "%1")
+    local ok = HaloTextHelper and pcall(HaloTextHelper.addText, player, limpio, HaloTextHelper.getColorRed())
+    if not ok then player:Say(texto) end
+end
+
+-- ¿Se acabó la cuota? Mientras tanto, lo automático (saludos, reacciones, charlas) no llama a Gemini
+local function sinCuota()
+    return VozGemini_cuotaAgotada and VozGemini_cuotaAgotada() == true
 end
 
 -- Muestra la respuesta en el globo del NPC y la guarda en su memoria
@@ -275,6 +302,9 @@ local function mostrarRespuesta(texto)
     if npc and npc.despedida then despedido = npc end
     local esError = string.sub(texto, 1, 1) == "("
     local vacio = texto == ""
+
+    -- Errores del mod (cuota, key, internet): siempre se avisan en pantalla, aunque hablara el NPC
+    if esError then avisar(texto) end
 
     -- Si el NPC hablaba por su cuenta y Gemini falló o no dijo nada, mostramos la frase de A-Life
     if (esError or vacio) and npc and npc.respaldo then
@@ -307,15 +337,13 @@ local function mostrarRespuesta(texto)
         if not mostrado then npc.shell:Say(texto) end
         return
     end
-    local player = getPlayer()
-    if player then player:Say(texto) end
 end
 
 -- ===== El NPC te habla primero =====
 
 -- ¿Esta frase de A-Life la debería decir Gemini? Devuelve el NPC o nil
 local function quiereHablar(shell, texto, opciones)
-    if grabando or esperando or not opcion("Iniciativa", true) then return nil end
+    if grabando or esperando or not opcion("Iniciativa", true) or sinCuota() then return nil end
     if type(texto) ~= "string" or texto == "" or string.sub(texto, 1, 1) == "[" then return nil end
     local player = getPlayer()
     if not player or type(opciones) ~= "table" or opciones.face ~= player then return nil end
@@ -399,7 +427,7 @@ end
 
 -- ¿Esta frase es de un NPC a otro NPC, cerca tuyo? La ponemos en la fila para decirla con voz
 local function quizasCharlaEntreNPCs(shell, texto, opciones)
-    if not opcion("CharlasEntreNPCs", true) then return false end
+    if not opcion("CharlasEntreNPCs", true) or sinCuota() then return false end
     if type(texto) ~= "string" or texto == "" or string.sub(texto, 1, 1) == "[" then return false end
     local player = getPlayer()
     if not player or type(opciones) ~= "table" or opciones.face == nil or opciones.face == player then return false end
@@ -410,6 +438,16 @@ local function quizasCharlaEntreNPCs(shell, texto, opciones)
     if #colaCharla >= 3 then return false end
     table.insert(colaCharla, { shell = shell, otro = opciones.face, texto = texto, opciones = opciones,
         ms = getTimestampMs() })
+    return true
+end
+
+-- Otros archivos pueden pedir que un NPC le diga algo a otro con voz (por ejemplo, contarle al grupo sobre ti)
+-- retrasoMs: cuánto más puede esperar en la fila (para que suene después de responderte)
+VozGeminiCharla = {}
+function VozGeminiCharla.encolar(shell, otro, intencion, retrasoMs)
+    if sinCuota() then return false end
+    table.insert(colaCharla, { shell = shell, otro = otro, texto = intencion, sinRespaldo = true,
+        ms = getTimestampMs() + (retrasoMs or 0) })
     return true
 end
 
@@ -437,7 +475,9 @@ local function hablarConOtroNPC(item)
     objetivo = npc
     objetivo.iniciativa = true
     objetivo.entreNPCs = true
-    objetivo.respaldo = function() if sayOriginal then sayOriginal(item.shell, item.texto, item.opciones) end end
+    if not item.sinRespaldo then
+        objetivo.respaldo = function() if sayOriginal then sayOriginal(item.shell, item.texto, item.opciones) end end
+    end
     if VozGemini_hablarPorSuCuenta(table.concat(partes, "\n\n"), npc.voz, mensaje) then
         esperando = true
         hablante = npc.shell
@@ -481,7 +521,7 @@ Events.OnGameStart.Add(instalarIniciativa)
 
 -- Apretar K: busca a quién hablarle, lo retiene, se miran y empieza a grabar
 Events.OnKeyStartPressed.Add(function(key)
-    if key ~= TECLA or grabando or esperando then return end
+    if key ~= tecla() or grabando or esperando then return end
     local player = getPlayer()
     if not player then return end
 
@@ -506,8 +546,7 @@ Events.OnKeyStartPressed.Add(function(key)
     objetivo.opciones = VozGeminiAcciones and seguro(VozGeminiAcciones.opciones, objetivo, player) or {}
     local instrucciones = armarInstrucciones(objetivo, player, REGLAS)
     if VozGemini_empezarConversacion(instrucciones, objetivo.voz) then
-        grabando = true
-        player:Say("(hablándole a " .. objetivo.nombre .. ")")
+        grabando = true -- el indicador de arriba muestra a quién le hablas
     else
         objetivo = nil
     end
@@ -515,7 +554,7 @@ end)
 
 -- Soltar K: manda el audio con todo el contexto del NPC
 Events.OnKeyPressed.Add(function(key)
-    if key ~= TECLA or not grabando then return end
+    if key ~= tecla() or not grabando then return end
     grabando = false
     local player = getPlayer()
     if VozGemini_terminarConversacion() then
@@ -526,7 +565,7 @@ Events.OnKeyPressed.Add(function(key)
         pcall(objetivo.shell.Say, objetivo.shell, "...")
     else
         objetivo = nil
-        if player then player:Say("(muy corto, mantén apretada la K)") end
+        if player then player:Say("(muy corto, mantén apretada la " .. nombreTecla() .. ")") end
     end
 end)
 
@@ -536,6 +575,19 @@ end)
 Events.OnTick.Add(function()
     local player = getPlayer()
     mantenerSesion(player)
+
+    -- Indicador en pantalla (solo cuando tú hablas, no cuando el NPC habla por su cuenta)
+    if VozGeminiIndicador then
+        local modo = nil
+        if grabando then
+            modo = "grabando"
+        elseif esperando and objetivo and not objetivo.iniciativa and not VozGemini_estaHablando() then
+            modo = "pensando"
+        end
+        VozGeminiIndicador.modo = modo
+        VozGeminiIndicador.nombre = objetivo and objetivo.nombre or nil
+        VozGeminiIndicador.tecla = nombreTecla()
+    end
 
     if hablante then
         if VozGeminiSonido3D then seguro(VozGeminiSonido3D.actualizar, hablante) end
@@ -567,13 +619,15 @@ Events.OnTick.Add(function()
         local muerto = seguro(item.shell.isDead, item.shell) == true
         if not muerto and (vieja or not pcall(hablarConOtroNPC, item) or not esperando) then
             -- No alcanzó: que al menos aparezca el globo de A-Life
-            if sayOriginal and not vieja then pcall(sayOriginal, item.shell, item.texto, item.opciones) end
+            if sayOriginal and not vieja and not item.sinRespaldo then
+                pcall(sayOriginal, item.shell, item.texto, item.opciones)
+            end
         end
     end
 
     -- El NPC reacciona por su cuenta a lo que pasa (te ve llegar, te acercas, zombies, silencio...)
     if not grabando and not esperando and not despedido and player and VozGeminiReacciones
-            and opcion("Iniciativa", true) and not VozGemini_estaHablando() then
+            and opcion("Iniciativa", true) and not sinCuota() and not VozGemini_estaHablando() then
         local r = seguro(VozGeminiReacciones.revisar, player, puedeHablar, sesion and sesion.uid)
         if r then
             local ahora = getTimestampMs()
@@ -595,7 +649,24 @@ Events.OnTick.Add(function()
 
     -- ¿Gemini pidió pasarle algo al juego? Lo ejecutamos en A-Life y le contestamos
     local frase = VozGemini_siguienteAccion()
-    if frase ~= nil then
+    if frase ~= nil and VozGemini_accionNombre() == "contarle_al_grupo" then
+        -- Le pediste que le cuente algo a su grupo (o ella decidió hacerlo): el juego decide si acepta
+        local resultado, linea = "sin_efecto", ""
+        if VozGeminiGrupo then
+            local ok, r, l = pcall(VozGeminiGrupo.contar, objetivo, player,
+                VozGemini_accionArg("mensaje"), VozGemini_accionArg("sobre_la_persona"))
+            if ok then resultado, linea = r, l end
+        end
+        VozGemini_responderAccion(resultado, linea)
+    elseif frase ~= nil and VozGemini_accionNombre() == "recibir_objeto" then
+        -- Te ofreció algo de sus manos: se lo pasamos de verdad
+        local resultado, linea = "sin_efecto", ""
+        if VozGeminiHechos then
+            local ok, r, l = pcall(VozGeminiHechos.recibirObjeto, objetivo, player)
+            if ok then resultado, linea = r, l end
+        end
+        VozGemini_responderAccion(resultado, linea)
+    elseif frase ~= nil then
         local opcion = VozGemini_accionOpcion()
         local tono = VozGemini_accionTono()
         if objetivo and esDespedida(frase) then objetivo.despedida = true end

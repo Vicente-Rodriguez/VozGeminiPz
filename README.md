@@ -11,7 +11,7 @@ Mod para **Project Zomboid (Build 42)** que reemplaza el chat de texto de **Proj
 ## Qué hace
 
 **Conversación**
-- **Push-to-talk:** mantén **K**, habla y suelta. El NPC te mira, se queda contigo mientras conversan y sigue con lo suyo cuando te despides.
+- **Push-to-talk:** mantén **K** (se cambia en Opciones > Teclas), habla y suelta. Un indicador arriba de la pantalla muestra cuándo estás grabando y cuándo el NPC está pensando. El NPC te mira, se queda contigo mientras conversan y sigue con lo suyo cuando te despides.
 - **Respuesta rápida:** la conexión con Gemini se abre apenas aprietas la tecla y el audio se envía mientras hablas, así que la respuesta empieza poco después de soltar.
 - **Integrado con A-Life:** lo que dices pasa por el mismo sistema que el chat de texto (presentarse, reputación, unirse al grupo, misiones, órdenes) y la respuesta de voz es coherente con lo que el juego decidió.
 
@@ -29,6 +29,17 @@ Mod para **Project Zomboid (Build 42)** que reemplaza el chat de texto de **Proj
 - Insultos y amenazas **bajan tu reputación** con el NPC y su grupo.
 - Si te dice "no des un paso más" y lo das, **saca el arma y te apunta**. Si das otro, **te ataca**.
 - Puedes **suplicar o disculparte** para calmar las cosas; si te perdona, su grupo deja de atacarte.
+- Hablarle con **amabilidad** sube un poco su opinión de ti (con tope: la confianza de verdad se gana con hechos).
+
+**Lo que haces también cuenta**
+- **Regalos:** toma algo en la mano y ofréceselo ("toma, te traje esto"). El objeto pasa a su inventario; si es una venda o medicina y está herido, la usa para curarse.
+- **Salvarle la vida:** si matas al zombie que lo está mordiendo, lo recuerda para siempre y te lo agradece en el momento.
+- Todo lo que A-Life registra (pelear a su lado, robarle, golpearlo, cumplir un trato) queda en su memoria, así sabe **por qué** te quiere o te odia.
+
+**Grupos**
+- Puedes pedirle a un NPC que **le hable de ti a su grupo** ("dile a tus amigos que soy inofensivo"). Si confía en ti, acepta y **todo su grupo te mira mejor**; si no, te dice que primero te lo ganes.
+- También puede **advertirles** sobre ti si lo tratas mal.
+- Cada miembro **lo recuerda**: si después hablas con otro del grupo, sabe lo que le contaron. Si hay un compañero cerca, se lo dice en voz alta.
 
 **Mundo**
 - **Sonido 3D:** la voz baja con la distancia, se ubica a la izquierda o la derecha y suena apagada detrás de paredes.
@@ -101,6 +112,9 @@ VozGeminiPz/
 │           │   ├── VozGeminiAcciones.lua       # Pasa lo que dijiste al sistema de A-Life
 │           │   ├── VozGeminiConsecuencias.lua  # Reputación, tensión, advertencias, perdón
 │           │   ├── VozGeminiReacciones.lua     # Cuándo un NPC te habla por su cuenta
+│           │   ├── VozGeminiGrupo.lua          # El NPC le cuenta a su grupo lo que piensa de ti
+│           │   ├── VozGeminiHechos.lua         # Regalos, salvarle la vida y lo que anota A-Life
+│           │   ├── VozGeminiIndicador.lua      # Indicador en pantalla (grabando / pensando)
 │           │   ├── VozGeminiSituacion.lua      # Qué está pasando alrededor del NPC
 │           │   ├── VozGeminiEmocion.lua        # Cómo debe sonar su voz ahora
 │           │   ├── VozGeminiPersonalidad.lua   # Rasgos fijos de cada NPC
@@ -149,6 +163,9 @@ El archivo de configuración queda fuera de la carpeta del mod a propósito: as�
 | Consecuencias de lo que dices | Reputación, advertencias, sacar el arma, atacar |
 | Los NPC miden la horda | Retirarse si están en desventaja |
 | Zombies que aguanta cada luchador | Cuántos zombies por NPC antes de retirarse |
+| Modo depuración | Escribe en el log las instrucciones completas que recibe Gemini |
+
+La tecla para hablar se cambia en **Opciones > Teclas > Voz Gemini**.
 
 ## Compilar (desarrollo)
 
@@ -171,6 +188,10 @@ El registro del juego (`%USERPROFILE%\Zomboid\console.txt`) muestra todo lo que 
 - [x] Emoción en la voz según la situación
 - [x] NPCs que hablan por su cuenta y entre ellos
 - [x] Consecuencias: advertencias, armas, hostilidad y perdón
+- [x] Lo que le dices a un NPC llega a su grupo
+- [x] Regalos y salvarles la vida
+- [x] Indicador en pantalla y tecla configurable
+- [x] Instrucciones más cortas para gastar menos cuota
 - [x] Sonido 3D con paredes
 - [x] Audio en vivo para responder más rápido
 - [x] Opciones del mod dentro del juego

@@ -13,5 +13,7 @@
   "Sandbox_VozGemini_ValorAnteHordas": "NPCs size up the horde",
   "Sandbox_VozGemini_ValorAnteHordas_tooltip": "Alone against many zombies they back off; in a group they stand their ground.",
   "Sandbox_VozGemini_ZombiesPorLuchador": "Zombies each fighter can handle",
-  "Sandbox_VozGemini_ZombiesPorLuchador_tooltip": "If there are more zombies than this per NPC in the group, they retreat."
+  "Sandbox_VozGemini_ZombiesPorLuchador_tooltip": "If there are more zombies than this per NPC in the group, they retreat.",
+  "Sandbox_VozGemini_Depuracion": "Debug mode (full log)",
+  "Sandbox_VozGemini_Depuracion_tooltip": "Writes the full instructions sent to Gemini into console.txt. For testing only."
 }

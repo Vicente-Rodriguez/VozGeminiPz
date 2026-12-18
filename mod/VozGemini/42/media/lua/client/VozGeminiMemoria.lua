@@ -2,6 +2,7 @@
 VozGeminiMemoria = {}
 local M = VozGeminiMemoria
 local MAXIMO = 8   -- cuántas conversaciones recuerda cada NPC
+local EN_PROMPT = 4 -- cuántas de ellas se le mandan a Gemini en cada conversación
 local MAXIMO_HECHOS = 15 -- hechos importantes que nunca olvida (si se llena, se va el más antiguo)
 
 local function datos()
@@ -61,7 +62,10 @@ function M.describir(uid)
 
     local hoy = getGameTime():getNightsSurvived()
     local partes = { "CONVERSACIONES ANTERIORES CON ESTA PERSONA (de la más antigua a la más reciente):" }
-    for _, c in ipairs(lista) do
+    -- Al prompt van solo las últimas EN_PROMPT (se guardan MAXIMO): ahorra cuota
+    local desde = math.max(1, #lista - EN_PROMPT + 1)
+    for i = desde, #lista do
+        local c = lista[i]
         if c.npc and c.npc ~= "" then
             local dias = hoy - c.dia
             local cuando = dias == 0 and "Hoy" or ("Hace " .. dias .. " día(s)")

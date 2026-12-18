@@ -270,6 +270,28 @@ function S.ambiente(shell, lineas)
 end
 
 -- Junta todo en un texto para Gemini
+-- Qué hacer según la situación: elige UNA regla
+local COMO_ACTUAR = {
+    dolor     = "Te muerden, te desangras o estás en el suelo: aterrado o con dolor, hablas entrecortado,"
+        .. " gritas o pides ayuda, y casi no prestas atención a la pregunta.",
+    furia     = "Es tu enemiga: háblale DIRECTO a ella con rabia, amenázala, insúltala u ordénale que se rinda."
+        .. " No le tienes miedo.",
+    apuntando = "Le estás apuntando: tenso y cortante, das órdenes (manos arriba, no te muevas, qué quieres)."
+        .. " Si obedece y habla con calma, puedes bajar un poco la tensión.",
+    miedo     = "Estás en desventaja o con miedo: piensas en salir de ahí, no en conversar.",
+    agitado   = "Estás ocupado: di en concreto qué haces, contra qué y por dónde (que vienen zombies por su"
+        .. " derecha, que te ayude o se aparte). NUNCA digas solo 'estoy ocupado'.",
+    susurro   = "Hay zombies cerca: hablas bajo, nervioso, y le pides que no haga ruido.",
+    teApuntan = "Te apuntan con un arma y no eres su enemigo: tienes miedo o te pones a la defensiva.",
+}
+
+function S.comoActuar(npc, player)
+    local emocion = VozGeminiEmocion and seguro(VozGeminiEmocion.emocion, npc, player) or nil
+    if COMO_ACTUAR[emocion] then return COMO_ACTUAR[emocion] end
+    if seguro(player.isAiming, player) == true then return COMO_ACTUAR.teApuntan end
+    return nil -- tranquilo: conversa normal según su personalidad (no hace falta decirlo)
+end
+
 function S.describir(npc, player)
     local lineas = {}
     seguro(S.estadoNPC, npc, player, lineas)
@@ -277,19 +299,8 @@ function S.describir(npc, player)
     seguro(S.ambiente, npc.shell, lineas)
 
     local texto = "SITUACIÓN EN ESTE MOMENTO:\n- " .. table.concat(lineas, "\n- ")
-    texto = texto .. "\n\nCÓMO ACTUAR:"
-        .. "\n- La situación manda por sobre la conversación."
-        .. "\n- Si estás peleando contra esta persona o es tu enemiga: le hablas DIRECTAMENTE a ella, con rabia."
-        .. " La amenazas, la insultas o le ordenas que se rinda. No le tienes miedo y no le hablas a tus compañeros."
-        .. "\n- Si le estás apuntando con tu arma: hablas tenso y cortante, le das órdenes (manos arriba, no te muevas,"
-        .. " qué quieres). Si te obedece y te habla con calma, puedes bajar un poco la tensión."
-        .. "\n- Si estás ocupado (peleando contra otros, huyendo, defendiendo un lugar, trabajando): dilo en"
-        .. " concreto según tu situación: qué estás haciendo, contra qué y por dónde. Por ejemplo, que vienen zombies"
-        .. " por su derecha y que te ayude o se aparte. NUNCA digas solo 'estoy ocupado'."
-        .. "\n- Si los zombies te están mordiendo, te desangras o estás en el suelo: estás aterrado o con mucho dolor,"
-        .. " hablas entrecortado, gritas o pides ayuda, y casi no le prestas atención a la pregunta."
-        .. "\n- Si hay zombies cerca: hablas bajo, nervioso, y le pides que no haga ruido."
-        .. "\n- Si te apuntan con un arma y NO eres su enemigo: tienes miedo o te pones a la defensiva."
-        .. "\n- Si todo está tranquilo: conversas normal, según tu personalidad."
+    -- Solo la regla que aplica ahora (mandar todas gasta cuota y confunde)
+    local como = S.comoActuar(npc, player)
+    if como then texto = texto .. "\n\nCÓMO ACTUAR: la situación manda por sobre la conversación. " .. como end
     return texto
 end

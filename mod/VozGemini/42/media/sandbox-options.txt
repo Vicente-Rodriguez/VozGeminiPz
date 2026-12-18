@@ -41,3 +41,9 @@ option VozGemini.ZombiesPorLuchador
     type = integer, min = 1, max = 10, default = 3,
     page = VozGemini, translation = VozGemini_ZombiesPorLuchador,
 }
+
+option VozGemini.Depuracion
+{
+    type = boolean, default = false,
+    page = VozGemini, translation = VozGemini_Depuracion,
+}

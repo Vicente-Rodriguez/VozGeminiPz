@@ -77,9 +77,7 @@ end
 
 function E.describir(npc, player)
     local emocion = E.emocion(npc, player) or "normal"
-    return "CÓMO SUENA TU VOZ AHORA (actúalo con la voz, es lo más importante):"
-        .. "\n- " .. VOCES[emocion]
-        .. "\n- Exagera la emoción un poco: esto es un juego de supervivencia, no una llamada de atención al cliente."
-        .. "\n- Puedes reírte, suspirar, jadear, gruñir, quejarte o carraspear DE VERDAD con tu voz."
-        .. " Nunca escribas esos sonidos entre corchetes ni los describas."
+    return "CÓMO SUENA TU VOZ (actúalo, es lo más importante): " .. VOCES[emocion]
+        .. " Exagera un poco la emoción. Puedes reír, suspirar, jadear o gruñir de verdad con la voz,"
+        .. " nunca escribiéndolo."
 end

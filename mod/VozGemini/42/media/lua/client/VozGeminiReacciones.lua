@@ -120,13 +120,30 @@ Events.OnZombieDead.Add(function(zombie)
     end)
 end)
 
+-- Algo pasó que merece una reacción inmediata (por ejemplo, le salvaste la vida)
+local forzada = nil
+function R.forzar(npc, motivo, mensaje)
+    forzada = { npc = npc, motivo = motivo, mensaje = mensaje, modo = "charla", ms = getTimestampMs() }
+end
+
 -- Revisa a quién le toca hablar. Devuelve { npc, mensaje, modo, motivo } o nil
 -- puede(uid, urgente): las esperas del cliente; sesionUid: con quién ya estás conversando
 function R.revisar(player, puede, sesionUid)
     local ahora = getTimestampMs()
     -- Al cargar la partida esperamos unos segundos (si no, todos los de alrededor "te ven llegar" a la vez)
     if R.inicioMs == nil then R.inicioMs = ahora + 8000 end
-    if ahora < R.inicioMs or ahora < proximoMs then return nil end
+    if ahora < R.inicioMs then return nil end
+    -- Una reacción forzada va primero (si no pasaron más de 6 s)
+    if forzada then
+        local f = forzada
+        if ahora - f.ms > 6000 then
+            forzada = nil
+        elseif puede(f.npc.uid, true) then
+            forzada = nil
+            return { npc = f.npc, mensaje = f.mensaje, modo = f.modo, motivo = f.motivo }
+        end
+    end
+    if ahora < proximoMs then return nil end
     proximoMs = ahora + R.AJUSTES.cadaMs
     local A = R.AJUSTES
 

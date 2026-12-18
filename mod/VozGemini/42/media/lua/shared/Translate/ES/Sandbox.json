@@ -13,5 +13,7 @@
   "Sandbox_VozGemini_ValorAnteHordas": "Los NPC miden la horda",
   "Sandbox_VozGemini_ValorAnteHordas_tooltip": "Solos contra muchos zombies retroceden; en grupo les hacen frente.",
   "Sandbox_VozGemini_ZombiesPorLuchador": "Zombies que aguanta cada luchador",
-  "Sandbox_VozGemini_ZombiesPorLuchador_tooltip": "Si hay más zombies que esto por cada NPC del grupo, se retiran."
+  "Sandbox_VozGemini_ZombiesPorLuchador_tooltip": "Si hay más zombies que esto por cada NPC del grupo, se retiran.",
+  "Sandbox_VozGemini_Depuracion": "Modo depuración (log completo)",
+  "Sandbox_VozGemini_Depuracion_tooltip": "Escribe en console.txt las instrucciones completas que recibe Gemini. Solo para probar el mod."
 }

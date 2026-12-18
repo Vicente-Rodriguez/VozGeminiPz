@@ -40,6 +40,12 @@ public class VozGeminiLua {
         return GeminiLive.tomarHecho();
     }
 
+    // true durante un minuto después de que Gemini avisó que se acabó la cuota
+    @LuaMethod(name = "VozGemini_cuotaAgotada", global = true)
+    public static boolean cuotaAgotada() {
+        return GeminiLive.cuotaAgotada();
+    }
+
     @LuaMethod(name = "VozGemini_posicion", global = true)
     public static void posicion(double volumen, double paneo, double tapado) {
         Reproductor.posicion((float) volumen, (float) paneo, (float) tapado);
@@ -53,6 +59,16 @@ public class VozGeminiLua {
     @LuaMethod(name = "VozGemini_siguienteAccion", global = true)
     public static String siguienteAccion() {
         return GeminiLive.siguienteAccion();
+    }
+
+    @LuaMethod(name = "VozGemini_accionNombre", global = true)
+    public static String accionNombre() {
+        return GeminiLive.accionNombre();
+    }
+
+    @LuaMethod(name = "VozGemini_accionArg", global = true)
+    public static String accionArg(String nombre) {
+        return GeminiLive.accionArg(nombre);
     }
 
     @LuaMethod(name = "VozGemini_accionTono", global = true)
