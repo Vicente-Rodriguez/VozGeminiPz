@@ -38,7 +38,8 @@ local function contarZombies(shell)
                     and not (horda ~= nil and horda.npcBody(z)) then
                 local dx, dy = z:getX() - sx, z:getY() - sy
                 local d2 = dx * dx + dy * dy
-                if d2 <= radio2 then
+                -- Los que están del otro lado de paredes y puertas cerradas no cuentan
+                if d2 <= radio2 and (VozGeminiAlcance == nil or VozGeminiAlcance.puedeLlegar(z, shell)) then
                     cuenta = cuenta + 1
                     if mejor == nil or d2 < mejor then cercano, mejor = z, d2 end
                 end

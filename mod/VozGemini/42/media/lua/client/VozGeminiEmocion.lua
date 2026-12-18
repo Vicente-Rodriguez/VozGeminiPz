@@ -29,10 +29,10 @@ function E.emocion(npc, player)
     local data = shell:getModData() or {}
 
     -- Dolor: lo están mordiendo, está en el suelo, desangrándose o muy herido
-    local cerca, atacando = 0, 0
+    local cerca, atacando, golpean = 0, 0, 0
     if VozGeminiSituacion then
-        local ok, c, a = pcall(VozGeminiSituacion.zombies, shell)
-        if ok then cerca, atacando = c or 0, a or 0 end
+        local ok, c, a, _, _, _, g = pcall(VozGeminiSituacion.zombies, shell)
+        if ok then cerca, atacando, golpean = c or 0, a or 0, g or 0 end
     end
     local vida = seguro(ProjectALife.Companions.hpFraction, shell) or 1
     if atacando > 0 or data.ProjectALifeInjured == "down" or data.ProjectALifeBleedOutAtMs ~= nil or vida < 0.35 then
@@ -54,8 +54,9 @@ function E.emocion(npc, player)
     local por = seguro(ProjectALife.Talk.busyWhy, record, getTimestampMs())
     if por == "fight" or por == "flee" then return "agitado" end
 
-    -- Zombies cerca: susurra
-    if cerca > 0 then return "susurro" end
+    -- Zombies que pueden llegar, o golpeando para entrar: susurra
+    -- (los que están afuera, tras paredes y puertas cerradas, no lo asustan)
+    if cerca > 0 or golpean > 0 then return "susurro" end
 
     -- Le tienes tensión acumulada (insultos, amenazas, advertencias ignoradas)
     local tension = VozGeminiConsecuencias and seguro(VozGeminiConsecuencias.tension, npc.uid) or 0

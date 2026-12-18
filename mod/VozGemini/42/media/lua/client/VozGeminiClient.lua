@@ -79,6 +79,10 @@ local REGLAS = "REGLAS:"
     .. " 'lo_que_diria_el_juego', con tus palabras. Un texto entre paréntesis es cómo te afectó: reacciona a eso."
     .. " Si es 'busy', responde corto y concreto con lo que estás haciendo."
     .. "\n- Si está en la puerta de tu refugio y decides dejarla entrar, llama a abrir_la_puerta."
+    .. "\n- Si te da una orden o un consejo (quédate, no vayas por ahí, cuidado, yo me encargo, retrocede, ven,"
+    .. " sígueme, ya puedes seguir), llama a obedecer_orden: si sale 'no_confia', no le haces caso."
+    .. "\n- Si decides curar a alguien (a ella o a un compañero herido; no solo decirle que se cure),"
+    .. " llama a curar_herida."
     .. "\n- Llama también a: recordar (algo importante: su nombre, te ayudó, te robó, te prometió algo),"
     .. " contarle_al_grupo (te pide hablarle a tu grupo, o quieres advertirles; si sale 'no_confias', niégate)"
     .. " y recibir_objeto (te entrega algo y lo aceptas)."
@@ -779,6 +783,23 @@ Events.OnTick.Add(function()
         local resultado, linea = "sin_efecto", ""
         if VozGeminiPuertas then
             local ok, r, l = pcall(VozGeminiPuertas.abrir, objetivo, player)
+            if ok then resultado, linea = r, l end
+        end
+        VozGemini_responderAccion(resultado, linea)
+    elseif frase ~= nil and VozGemini_accionNombre() == "obedecer_orden" then
+        -- Te dio una orden: el juego decide si le hace caso (y su grupo), según la confianza
+        local resultado, linea = "sin_efecto", ""
+        if VozGeminiOrdenes then
+            local ok, r, l = pcall(VozGeminiOrdenes.ordenar, objetivo, player,
+                VozGemini_accionArg("orden"), VozGemini_accionArg("a_todos"))
+            if ok then resultado, linea = r, l end
+        end
+        VozGemini_responderAccion(resultado, linea)
+    elseif frase ~= nil and VozGemini_accionNombre() == "curar_herida" then
+        -- Decidió curarte: el juego confirma si puede (cerca, sin peligro, con vendas) y te venda
+        local resultado, linea = "sin_efecto", ""
+        if VozGeminiCurar then
+            local ok, r, l = pcall(VozGeminiCurar.curar, objetivo, player, VozGemini_accionArg("a_quien"))
             if ok then resultado, linea = r, l end
         end
         VozGemini_responderAccion(resultado, linea)

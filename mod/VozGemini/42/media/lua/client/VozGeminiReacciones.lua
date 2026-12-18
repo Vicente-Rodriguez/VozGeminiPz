@@ -98,7 +98,11 @@ local function zombieJuntoAlJugador(player)
             if z ~= nil and not z:isDead() and math.abs(z:getZ() - pz) < 1 and not esNPC(z) then
                 local dx, dy = z:getX() - px, z:getY() - py
                 local d = math.sqrt(dx * dx + dy * dy)
-                if d <= R.AJUSTES.zombieRadio and (mejor == nil or d < mejor) then mejor, mz = d, z end
+                -- Si hay una pared o puerta cerrada entre medio, no es un peligro para ti
+                if d <= R.AJUSTES.zombieRadio and (mejor == nil or d < mejor)
+                        and (VozGeminiAlcance == nil or VozGeminiAlcance.puedeLlegar(z, player)) then
+                    mejor, mz = d, z
+                end
             end
         end
     end)
@@ -202,6 +206,17 @@ function R.revisar(player, puede, sesionUid)
             local metros = math.floor(c.d + 0.5)
             local advertido = VozGeminiConsecuencias and seguro(VozGeminiConsecuencias.advertenciaDe, c.uid)
 
+            -- Los médicos curan solos a sus compañeros heridos (y lo dicen en voz alta si estás cerca)
+            if VozGeminiCurar and not ocupado then
+                local paciente = seguro(VozGeminiCurar.automatico, npc)
+                if paciente and c.d <= 12 then
+                    proponer(3, npc, "va a curar a un companero",
+                        "Vas a curar a " .. paciente.nombre .. ", que está herido ("
+                        .. VozGeminiCurar.describirNPC(paciente.heridas) .. "). Dilo en voz alta en UNA frase corta,"
+                        .. " a " .. paciente.nombre .. " o al aire (por ejemplo: \"Quieto, déjame ver eso\").")
+                end
+            end
+
             if not hostil and not advertido then
                 -- 1) Un zombie encima tuyo que NO estás viendo (atrás o al costado): te avisa a gritos
                 local donde = zombie and lado(player, zombie:getX(), zombie:getY()) or nil
@@ -240,7 +255,9 @@ function R.revisar(player, puede, sesionUid)
                     e.heridoMs = ahora
                     proponer(4, npc, "jugador herido",
                         "Esta persona está sangrando o muy herida. Coméntaselo en UNA frase con tu carácter:"
-                        .. " preocupado, práctico (que se venda la herida, que se cure) o burlón, según tu opinión de ella.")
+                        .. " preocupado, práctico (que se venda la herida, que se cure) o burlón, según tu opinión de ella."
+                        .. (opinion >= 20 and " Si te cae bien y está cerca, puedes ofrecerte a curarla tú mismo"
+                            .. " (llama a curar_herida si decides hacerlo)." or ""))
                 end
 
                 -- 5) Mataste un zombie frente a él

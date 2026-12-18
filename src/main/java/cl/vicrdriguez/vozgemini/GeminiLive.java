@@ -328,8 +328,44 @@ public class GeminiLive {
                                         .put("type", "STRING")
                                         .put("description", "Por qué la dejas entrar, corto.")))
                         .put("required", new JSONArray().put("motivo")));
+        JSONObject curar = new JSONObject()
+                .put("name", "curar_herida")
+                .put("description", "Úsala si decides curar o vendar a alguien: a la persona que te habla, o a un "
+                        + "compañero herido (te lo pide, o lo ves mal). Si está lejos, vas caminando. El juego decide si "
+                        + "puedes (peligro, vendas): sé coherente con el 'resultado' y con lo que descubras al curar.")
+                .put("parameters", new JSONObject()
+                        .put("type", "OBJECT")
+                        .put("properties", new JSONObject()
+                                .put("motivo", new JSONObject()
+                                        .put("type", "STRING")
+                                        .put("description", "Por qué lo curas, corto."))
+                                .put("a_quien", new JSONObject()
+                                        .put("type", "STRING")
+                                        .put("description", "'la_persona' para curar a quien te habla, o el nombre "
+                                                + "del compañero herido.")))
+                        .put("required", new JSONArray().put("motivo")));
+        JSONObject orden = new JSONObject()
+                .put("name", "obedecer_orden")
+                .put("description", "Úsala cuando la persona te da una orden o un consejo sobre qué hacer o adónde ir "
+                        + "(quédate aquí, no vayas por ahí, cuidado que hay peligro, yo me encargo de este zombie, "
+                        + "retrocede, ven acá, sígueme, ya puedes seguir). El juego decide si le haces caso según tu "
+                        + "confianza en ella: sé coherente con el 'resultado'.")
+                .put("parameters", new JSONObject()
+                        .put("type", "OBJECT")
+                        .put("properties", new JSONObject()
+                                .put("orden", new JSONObject()
+                                        .put("type", "STRING")
+                                        .put("enum", new JSONArray().put("quedate_aqui").put("no_vayas")
+                                                .put("yo_me_encargo").put("retrocede").put("ven_aca")
+                                                .put("sigueme").put("puedes_seguir"))
+                                        .put("description", "Qué te pide. 'no_vayas' también vale para 'cuidado, hay "
+                                                + "peligro por ahí'."))
+                                .put("a_todos", new JSONObject()
+                                        .put("type", "BOOLEAN")
+                                        .put("description", "true si se lo pide a todo tu grupo (quédense, síganme...).")))
+                        .put("required", new JSONArray().put("orden")));
         return new JSONArray().put(new JSONObject().put("functionDeclarations",
-                new JSONArray().put(decir).put(recordar).put(grupo).put(regalo).put(puerta)));
+                new JSONArray().put(decir).put(recordar).put(grupo).put(regalo).put(puerta).put(curar).put(orden)));
     }
 
     // ===== Conexión =====

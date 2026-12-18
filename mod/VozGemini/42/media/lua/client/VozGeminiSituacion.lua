@@ -34,24 +34,33 @@ local function direccionDesdeJugador(player, x, y)
     else return "a la izquierda del jugador" end
 end
 
--- Cuenta zombies a menos de 10 casillas, los que lo atacan, y dónde está el grupo
+-- Cuenta zombies a menos de 10 casillas. Solo cuentan como peligro los que pueden llegar
+-- hasta él (adentro con él, o sin paredes entre medio). Los que están del otro lado de las
+-- paredes se cuentan aparte, y también los que están golpeando para entrar.
+-- Devuelve: cerca (peligro), atacando, x e y del grupo, afuera (separados), golpeando
 function S.zombies(shell)
     local lista = getCell():getZombieList()
-    local cerca, atacando, sx, sy = 0, 0, 0, 0
+    local cerca, atacando, sx, sy, afuera, golpean = 0, 0, 0, 0, 0, 0
     local x, y, piso = shell:getX(), shell:getY(), math.floor(shell:getZ())
+    local alcance = VozGeminiAlcance
     for i = 0, lista:size() - 1 do
         local z = lista:get(i)
         if z ~= shell and math.floor(z:getZ()) == piso then
             local d2 = (z:getX() - x) ^ 2 + (z:getY() - y) ^ 2
             if d2 <= 100 and esZombieReal(z) then
-                cerca = cerca + 1
-                sx, sy = sx + z:getX(), sy + z:getY()
-                if d2 <= 2.25 and z:getTarget() == shell then atacando = atacando + 1 end
+                if alcance == nil or alcance.puedeLlegar(z, shell) then
+                    cerca = cerca + 1
+                    sx, sy = sx + z:getX(), sy + z:getY()
+                    if d2 <= 2.25 and z:getTarget() == shell then atacando = atacando + 1 end
+                else
+                    afuera = afuera + 1
+                    if alcance.golpeando(z) then golpean = golpean + 1 end
+                end
             end
         end
     end
-    if cerca > 0 then return cerca, atacando, sx / cerca, sy / cerca end
-    return 0, 0, nil, nil
+    if cerca > 0 then return cerca, atacando, sx / cerca, sy / cerca, afuera, golpean end
+    return 0, 0, nil, nil, afuera, golpean
 end
 
 -- ¿Este NPC es enemigo del jugador? Devuelve "ataca", "hostil" o nil
@@ -159,13 +168,27 @@ function S.estadoNPC(npc, player, lineas)
         table.insert(lineas, "Estás herido, pero puedes mantenerte en pie.")
     end
 
-    local cerca, atacando, cx, cy = S.zombies(shell)
+    local cerca, atacando, cx, cy, afuera, golpean = S.zombies(shell)
+    afuera, golpean = afuera or 0, golpean or 0
+    local adentro = seguro(function() return shell:getCurrentSquare():getBuilding() end) ~= nil
     if atacando > 0 then
         table.insert(lineas, "AHORA MISMO " .. atacando .. " zombie(s) te están atacando y tratando de morderte.")
+    elseif cerca > 0 and adentro then
+        table.insert(lineas, "¡Hay " .. cerca .. " zombie(s) ADENTRO, en el mismo lugar que ustedes, o una"
+            .. " puerta o ventana abierta por donde pueden llegar! Es un peligro real.")
     elseif cerca >= 5 then
         table.insert(lineas, "Hay una horda de unos " .. cerca .. " zombies muy cerca.")
     elseif cerca > 0 then
         table.insert(lineas, "Hay " .. cerca .. " zombie(s) cerca; podrían oírlos.")
+    end
+    if golpean > 0 then
+        table.insert(lineas, golpean .. " zombie(s) están golpeando la puerta o las paredes para entrar."
+            .. " Por ahora aguantan, pero da miedo.")
+    elseif afuera > 0 and cerca == 0 then
+        -- Del otro lado de las paredes: no es para alarmarse
+        table.insert(lineas, "Afuera rondan " .. afuera .. " zombie(s), pero hay paredes y puertas cerradas"
+            .. " entre ustedes: aquí están A SALVO. No es un peligro ahora; no lo menciones salvo que venga al"
+            .. " caso, y si lo haces, con calma (solo bajar la voz o no hacer ruido).")
     end
 
     seguro(S.ocupacion, npc, player, lineas, cerca, cx, cy)
@@ -297,6 +320,18 @@ function S.describir(npc, player)
     seguro(S.estadoNPC, npc, player, lineas)
     seguro(S.estadoJugador, player, lineas, npc.shell)
     seguro(S.ambiente, npc.shell, lineas)
+    -- ¿Estás cumpliendo una orden de la persona?
+    if VozGeminiOrdenes then
+        local orden = seguro(VozGeminiOrdenes.contexto, npc)
+        if orden then table.insert(lineas, orden) end
+    end
+    -- ¿La persona está herida? Qué heridas se le ven
+    if VozGeminiCurar then
+        local heridas = seguro(VozGeminiCurar.contexto, npc, player)
+        if heridas then table.insert(lineas, heridas) end
+        local grupo = seguro(VozGeminiCurar.contextoGrupo, npc)
+        if grupo then table.insert(lineas, grupo) end
+    end
     -- ¿La persona está afuera, en la puerta de tu refugio?
     if VozGeminiPuertas then
         local puerta = seguro(VozGeminiPuertas.contexto, npc, player)

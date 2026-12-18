@@ -37,6 +37,21 @@ Mod para **Project Zomboid (Build 42)** que reemplaza el chat de texto de **Proj
 **Puertas**
 - Si hay sobrevivientes encerrados en un lugar (una iglesia, una casa), puedes **hablarles a través de la puerta** y pedirles que te abran. Si te quedas en la puerta, alguien de adentro pregunta quién eres.
 - **Abren solo si te ganaste su confianza.** No abren si tienes un arma en la mano y no te conocen bien, ni si hay zombies detrás tuyo. Si abren, todo el grupo te tolera adentro por un rato.
+- **Saben si están a salvo.** Los zombies que están afuera, del otro lado de paredes y puertas cerradas, no los asustan ni los hacen retroceder. Sí reaccionan si uno se mete adentro, si queda una puerta o ventana abierta, o si están golpeando para entrar.
+
+**Te hacen caso (si confían en ti)**
+- Puedes darles órdenes con la voz: *"quédate aquí"*, *"no vayas por ahí"*, *"cuidado, hay peligro"*, *"yo me encargo de este zombie"*, *"retrocede"*, *"ven acá"*, *"sígueme"*, *"ya puedes seguir"*. También a todo el grupo: *"quédense todos aquí"*.
+- **El juego decide si obedecen**, según su opinión de ti: un consejo por su propia seguridad lo aceptan con poca confianza (o con ninguna, si de verdad hay zombies); que les mandes cosas, solo si te conocen bien. Tus compañeros siempre obedecen; tus enemigos nunca.
+- Mientras dura la orden **no salen a pelear contra zombies** (salvo que tengan uno encima) y quedan quietos, retroceden o te siguen, con las órdenes de A-Life.
+
+**Te curan de verdad**
+- Si estás herido y les pides ayuda (o te ven sangrando y les caes bien), **te vendan las heridas**: primero lo que sangra, después mordidas, heridas profundas, cortes y rasguños (hasta 3 por vez).
+- Usan **sus vendas, o las tuyas** si ellos no tienen. Desinfectan si hay con qué; un médico, enfermero o doctor de A-Life además saca vidrios.
+- **También curan a sus compañeros**: pídele "cura a Marta" y va caminando hasta ella. Si estaba en el suelo, la levanta.
+- **Los médicos lo hacen solos**: un médico, enfermero o doctor de A-Life ve a un compañero herido cerca y va a curarlo.
+- Mientras cura, sobre su cabeza sale **"Curando a ..."** y hace la **animación de vendar** (brazo, pierna, cuerpo o cabeza, según la herida).
+- No curan si te odian, si están peleando o si hay zombies que pueden llegar. Si el herido se aleja o llegan zombies, se interrumpe.
+- Si tienes una **mordida**, al curarte la descubren... y reaccionan según quiénes son.
 
 **Lo que haces también cuenta**
 - **Regalos:** toma algo en la mano y ofréceselo ("toma, te traje esto"). El objeto pasa a su inventario; si es una venda o medicina y está herido, la usa para curarse.
@@ -126,6 +141,8 @@ VozGeminiPz/
 │           │   ├── VozGeminiGrupo.lua          # El NPC le cuenta a su grupo lo que piensa de ti
 │           │   ├── VozGeminiHechos.lua         # Regalos, salvarle la vida y lo que anota A-Life
 │           │   ├── VozGeminiPuertas.lua        # Hablar a través de una puerta y que te abran
+│           │   ├── VozGeminiCurar.lua          # Curarte a ti y a sus compañeros (médicos)
+│           │   ├── VozGeminiOrdenes.lua        # Órdenes: quédate, no vayas, yo me encargo, sígueme...
 │           │   ├── VozGeminiIndicador.lua      # Indicador en pantalla (grabando / pensando)
 │           │   ├── VozGeminiConfigUI.lua       # Ventana para pegar la API key
 │           │   ├── VozGeminiSituacion.lua      # Qué está pasando alrededor del NPC
