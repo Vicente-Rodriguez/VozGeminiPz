@@ -101,7 +101,7 @@ VozGeminiPz/
 │   ├── Grabadora.java            # Micrófono en trozos de 100 ms
 │   ├── GeminiLive.java           # WebSocket con Gemini: audio en vivo, funciones, errores
 │   ├── Reproductor.java          # Voz en estéreo con volumen, paneo y efecto de pared
-│   └── Config.java               # Crea config.properties y lee la API key
+│   └── Config.java               # Guarda, lee y prueba la API key
 ├── mod/VozGemini/42/
 │   ├── mod.info
 │   └── media/
@@ -115,6 +115,7 @@ VozGeminiPz/
 │           │   ├── VozGeminiGrupo.lua          # El NPC le cuenta a su grupo lo que piensa de ti
 │           │   ├── VozGeminiHechos.lua         # Regalos, salvarle la vida y lo que anota A-Life
 │           │   ├── VozGeminiIndicador.lua      # Indicador en pantalla (grabando / pensando)
+│           │   ├── VozGeminiConfigUI.lua       # Ventana para pegar la API key
 │           │   ├── VozGeminiSituacion.lua      # Qué está pasando alrededor del NPC
 │           │   ├── VozGeminiEmocion.lua        # Cómo debe sonar su voz ahora
 │           │   ├── VozGeminiPersonalidad.lua   # Rasgos fijos de cada NPC
@@ -127,30 +128,23 @@ VozGeminiPz/
 │           └── shared/
 │               ├── VozGeminiOpciones.lua       # Lee las opciones de sandbox
 │               └── Translate/                  # Textos del menú (ES y EN)
-└── build.gradle                  # Compila e instala el mod (tarea instalarMod)
+├── workshop/                     # Imagen y descripción para el Steam Workshop
+└── build.gradle                  # Compila, instala (instalarMod) y prepara el Workshop (prepararWorkshop)
 ```
 
 ## Instalación (jugadores)
 
-**Requisitos**
-- Project Zomboid **Build 42**
-- [ZombieBuddy](https://steamcommunity.com/sharedfiles/filedetails/?id=3619862853), instalado con su instalador
-- [Project A-Life](https://steamcommunity.com/sharedfiles/filedetails/?id=3803984183)
-- Un micrófono
-- Una **API key de Gemini** (se crea gratis en [Google AI Studio](https://aistudio.google.com/), con límites de uso)
+**Requisitos:** Project Zomboid **Build 42** (42.21 o superior), un micrófono y una cuenta de Google para la API key (gratis, con límites de uso).
 
-**Pasos**
-1. Copia la carpeta `mod/VozGemini` a `%USERPROFILE%\Zomboid\mods\`, con el `VozGemini.jar` compilado en `42/media/java/`.
-2. En el juego, activa **ZombieBuddy**, **Project A-Life** y **Voz Gemini**. ZombieBuddy te pedirá aprobar el mod Java.
-3. La primera vez que carga, el mod crea `%USERPROFILE%\Zomboid\VozGemini\config.properties`. Ábrelo y pega tu key después del `=`:
-   ```properties
-   apiKey=TU_API_KEY
-   ```
-   No hace falta reiniciar el juego: el mod lee el archivo cada vez que hablas.
-4. Al crear la partida, revisa la página **Voz Gemini** en las opciones de sandbox.
-5. Acércate a un NPC, **mantén K**, habla y suelta. El menú de A-Life sigue disponible con su otra tecla para comerciar o dar órdenes.
+1. Suscríbete a **Voz Gemini** en el Steam Workshop. Steam te pide suscribirte también a [ZombieBuddy](https://steamcommunity.com/sharedfiles/filedetails/?id=3619862853) y [Project A-Life](https://steamcommunity.com/sharedfiles/filedetails/?id=3803984183).
+2. Instala ZombieBuddy con su instalador, **una sola vez** (es lo que permite los mods Java). En Windows es un instalador de un clic; las instrucciones están en su página.
+3. Activa **ZombieBuddy**, **Project A-Life** y **Voz Gemini** en el menú de Mods. Al iniciar, ZombieBuddy pregunta si apruebas Voz Gemini: acepta.
+4. Entra a una partida. Aparece una ventana para pegar tu **API key de Gemini**, con un botón que abre Google AI Studio para crearla. Pégala, presiona **Guardar y probar**, y listo.
+5. Acércate a un NPC, **mantén K**, habla y suelta.
 
-El archivo de configuración queda fuera de la carpeta del mod a propósito: así no se borra cuando el mod se actualiza, y la key nunca queda en el código.
+La key se guarda en `%USERPROFILE%\Zomboid\VozGemini\config.properties`: fuera del mod (no se borra al actualizar) y fuera del código.
+
+**Si no te escucha:** en Windows, Configuración > Privacidad > Micrófono > "Permitir que las aplicaciones de escritorio accedan al micrófono".
 
 ## Opciones
 
@@ -179,6 +173,19 @@ Compila el `.jar` y copia el mod completo a `%USERPROFILE%\Zomboid\mods\VozGemin
 
 El registro del juego (`%USERPROFILE%\Zomboid\console.txt`) muestra todo lo que hace el mod con el prefijo `[VozGemini]`: cuánto tardó en conectar y en responder, qué decidió A-Life, cambios de reputación, advertencias y reacciones.
 
+## Publicar en el Steam Workshop
+
+```bash
+./gradlew prepararWorkshop
+```
+
+Arma `%USERPROFILE%\Zomboid\Workshop\VozGemini` con el mod, el `.jar`, la imagen (`workshop/preview.png`) y la descripción (`workshop/workshop.txt`). Después, en el juego: **Workshop > Crear y actualizar ítems > VozGemini > Subir**. La primera subida queda **privada** para probarla; luego, en la página de Steam:
+
+1. **Agregar/quitar ítems requeridos:** ZombieBuddy y Project A-Life.
+2. Revisar la descripción y cambiar la visibilidad a **Pública**.
+
+Después de la primera subida, `workshop.txt` guarda el id del ítem; la tarea no lo sobrescribe, así que las actualizaciones siguientes van al mismo ítem.
+
 ## Roadmap
 
 - [x] Puente Java y Lua con ZombieBuddy
@@ -196,6 +203,7 @@ El registro del juego (`%USERPROFILE%\Zomboid\console.txt`) muestra todo lo que 
 - [x] Audio en vivo para responder más rápido
 - [x] Opciones del mod dentro del juego
 - [ ] Multijugador
+- [x] Configuración de la API key dentro del juego
 - [ ] Publicación en Steam Workshop
 
 ## Notas

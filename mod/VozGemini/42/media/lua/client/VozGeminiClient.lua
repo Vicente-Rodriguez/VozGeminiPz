@@ -282,13 +282,27 @@ local function avisar(texto)
     print("[VozGemini] Aviso: " .. texto)
     local player = getPlayer()
     if not player then return end
+    -- Si el problema es la key, abrimos la ventana para pegar una nueva
+    if string.find(texto, "API key", 1, true) and VozGeminiConfigUI then VozGeminiConfigUI.abrir() end
     local limpio = string.gsub(texto, "^%((.*)%)$", "%1")
     local ok = HaloTextHelper and pcall(HaloTextHelper.addText, player, limpio, HaloTextHelper.getColorRed())
     if not ok then player:Say(texto) end
 end
 
--- ¿Se acabó la cuota? Mientras tanto, lo automático (saludos, reacciones, charlas) no llama a Gemini
+-- ¿Hay API key? (se revisa cada 3 s, no en cada tick: lee un archivo)
+local keyCache, keyCacheMs = false, -10000
+local function tieneKey()
+    local ahora = getTimestampMs()
+    if ahora - keyCacheMs > 3000 then
+        keyCacheMs = ahora
+        keyCache = VozGemini_tieneApiKey and VozGemini_tieneApiKey() == true
+    end
+    return keyCache
+end
+
+-- ¿Se acabó la cuota o falta la key? Mientras tanto, lo automático (saludos, reacciones, charlas) no llama a Gemini
 local function sinCuota()
+    if not tieneKey() then return true end
     return VozGemini_cuotaAgotada and VozGemini_cuotaAgotada() == true
 end
 
@@ -556,6 +570,13 @@ Events.OnKeyStartPressed.Add(function(key)
     if key ~= tecla() or grabando then return end
     local player = getPlayer()
     if not player then return end
+    -- Escribiendo en la ventana de la key: la tecla es una letra, no "hablar"
+    if VozGeminiConfigUI and VozGeminiConfigUI.instancia then return end
+    -- Sin key: en vez de grabar, abrimos la ventana para configurarla
+    if VozGemini_tieneApiKey and not VozGemini_tieneApiKey() then
+        if VozGeminiConfigUI then VozGeminiConfigUI.abrir() end
+        return
+    end
 
     -- El NPC estaba hablando o pensando: lo interrumpes (como en una conversación de verdad)
     if esperando or VozGemini_ocupado() or VozGemini_estaHablando() then

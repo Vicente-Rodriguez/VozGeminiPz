@@ -5,6 +5,26 @@ import se.krka.kahlua.integration.annotations.LuaMethod;
 // Funciones que ZombieBuddy publica para que Lua las llame (con el nombre de @LuaMethod)
 public class VozGeminiLua {
 
+    // ===== API key (ventana de configuración dentro del juego) =====
+
+    @LuaMethod(name = "VozGemini_tieneApiKey", global = true)
+    public static boolean tieneApiKey() {
+        return Config.apiKey() != null;
+    }
+
+    @LuaMethod(name = "VozGemini_guardarApiKey", global = true)
+    public static boolean guardarApiKey(String key) {
+        boolean ok = Config.guardarApiKey(key);
+        if (ok) Config.probarApiKey();
+        return ok;
+    }
+
+    // "", probando, ok, invalida, cuota, sin_internet
+    @LuaMethod(name = "VozGemini_estadoApiKey", global = true)
+    public static String estadoApiKey() {
+        return Config.estadoPrueba();
+    }
+
     // Apretar K: graba y conecta con Gemini al mismo tiempo
     @LuaMethod(name = "VozGemini_empezarConversacion", global = true)
     public static boolean empezarConversacion(String instrucciones, String voz) {

@@ -1,0 +1,56 @@
+version=1
+title=Voz Gemini - Habla por voz con los NPC (Project A-Life)
+description=[h1]Habla por voz con los NPC de Project A-Life[/h1]
+description=Mantén una tecla, háblale al NPC con tu micrófono y te responde con su propia voz, según su personalidad, su grupo, lo que piensa de ti y lo que está pasando a su alrededor. Reemplaza el chat de texto de A-Life por conversaciones de voz con IA (Google Gemini Live).
+description=
+description=[h2]Qué hace[/h2]
+description=[list]
+description=[*][b]Conversación por voz:[/b] lo que dices pasa por el sistema de A-Life (presentarse, reputación, unirse al grupo, misiones, órdenes) y la respuesta es coherente con lo que el juego decidió.
+description=[*][b]Cada NPC es distinto:[/b] personalidad propia, voz según su personaje (un saqueador suena ronco, un civil asustado suena nervioso) y emoción según la situación (susurra si hay zombies, grita si es tu enemigo, jadea si está herido).
+description=[*][b]Memoria:[/b] recuerda lo que hablaron y lo que hiciste: si le regalaste comida, si lo salvaste de un zombie o si le robaste.
+description=[*][b]Te hablan solos:[/b] te saludan, te advierten que no te acerques, te gritan si un zombie viene por tu espalda y conversan entre ellos.
+description=[*][b]Consecuencias:[/b] los insultos y amenazas bajan tu reputación. Si te dice "no des un paso más" y lo das, saca el arma; si das otro, te ataca. Puedes suplicar o disculparte.
+description=[*][b]Grupos:[/b] pídele que le diga a su grupo que eres de confianza. Si confía en ti, todos te miran mejor.
+description=[*][b]Sonido 3D:[/b] la voz baja con la distancia, se ubica a la izquierda o la derecha y suena apagada detrás de paredes.
+description=[*]Todo se ajusta o se apaga en las opciones de sandbox (página Voz Gemini).
+description=[/list]
+description=
+description=[h2]Instalación (una sola vez)[/h2]
+description=[olist]
+description=[*]Suscríbete a este mod. Steam te pedirá suscribirte también a [b]ZombieBuddy[/b] y [b]Project A-Life[/b].
+description=[*]Instala ZombieBuddy con su instalador (permite los mods Java). Sigue las instrucciones de su [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3619862853]página[/url]: en Windows es un instalador de un clic.
+description=[*]Activa ZombieBuddy, Project A-Life y Voz Gemini en el menú de Mods.
+description=[*]Al iniciar, ZombieBuddy te pregunta si apruebas Voz Gemini: acepta.
+description=[*]Entra a una partida: aparece una ventana para pegar tu [b]API key de Gemini[/b]. Tiene un botón que abre Google AI Studio, donde la creas gratis en un minuto. Pégala y listo.
+description=[/olist]
+description=Para hablar: acércate a un NPC, [b]mantén K[/b], habla y suelta. La tecla se cambia en Opciones > Teclas > Voz Gemini.
+description=
+description=[h2]Bueno saber[/h2]
+description=[list]
+description=[*]Necesitas un micrófono. Si no te escucha, revisa en Windows: Configuración > Privacidad > Micrófono > "Permitir que las aplicaciones de escritorio accedan al micrófono".
+description=[*]La API key de Gemini es gratis, con límites de uso. Si se acaba, el juego te avisa y los NPC vuelven a los textos de A-Life hasta que se recupere.
+description=[*]Tu voz se envía a Google Gemini para generar la respuesta. La key se guarda solo en tu PC.
+description=[*]Los NPC hablan en [b]español[/b].
+description=[*]Pensado para partidas de un jugador.
+description=[*]Es un mod Java: tiene acceso completo a tu PC, como todo mod Java. El código es abierto: [url=https://github.com/Vicente-Rodriguez/VozGeminiPz]GitHub[/url].
+description=[/list]
+description=
+description=-----
+description=
+description=[h1]Talk to Project A-Life NPCs with your voice[/h1]
+description=Hold a key, speak into your microphone, and the NPC answers with its own voice, personality and memory (Google Gemini Live). It replaces A-Life's text chat with voice conversations.
+description=
+description=[b]Important: NPCs speak Spanish.[/b]
+description=
+description=[h2]Install (once)[/h2]
+description=[olist]
+description=[*]Subscribe. Steam will also ask you to subscribe to [b]ZombieBuddy[/b] and [b]Project A-Life[/b].
+description=[*]Install ZombieBuddy with its installer (it enables Java mods). See its [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3619862853]page[/url].
+description=[*]Enable ZombieBuddy, Project A-Life and Voz Gemini in the Mods menu, and approve Voz Gemini when ZombieBuddy asks.
+description=[*]Load a game: a window asks for your free [b]Gemini API key[/b], with a button that opens Google AI Studio. Paste it and you are done.
+description=[/olist]
+description=To talk: walk up to an NPC, [b]hold K[/b], speak and release (rebind it in Options > Keys).
+description=
+description=You need a microphone. Your voice is sent to Google Gemini; your key stays on your PC. Single player. Java mod, open source: [url=https://github.com/Vicente-Rodriguez/VozGeminiPz]GitHub[/url].
+tags=Build 42;Audio;Misc
+visibility=private

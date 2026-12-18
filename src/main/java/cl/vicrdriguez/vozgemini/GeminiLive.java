@@ -230,7 +230,7 @@ public class GeminiLive {
                 || t.contains("too many requests") || t.contains("429"))
             return AVISO_CUOTA;
         if (t.contains("api key") || t.contains("api_key") || t.contains("permission") || t.contains("unauthenticated"))
-            return "(Tu API key de Gemini no es válida. Revísala en Zomboid/VozGemini/config.properties)";
+            return "(Tu API key de Gemini no funciona. Pega una nueva en la ventana de configuración)";
         if (causa instanceof TimeoutException)
             return "(Gemini tardó demasiado en responder)";
         if (causa instanceof java.net.ConnectException || causa instanceof java.nio.channels.UnresolvedAddressException
@@ -382,7 +382,7 @@ public class GeminiLive {
 
     // El jugador habla: mientras graba, conectamos; luego mandamos el audio a medida que llega
     private static String turnoDeVoz(String instrucciones, String voz) throws Exception {
-        if (Config.apiKey() == null) return "(Pega tu API key en Zomboid/VozGemini/config.properties)";
+        if (Config.apiKey() == null) return "(Falta tu API key de Gemini: aprieta la tecla de hablar para configurarla)";
         Conexion c = abrir(instrucciones, voz, true);
         enviarTexto(c.ws, new JSONObject().put("realtimeInput",
                 new JSONObject().put("activityStart", new JSONObject())));
@@ -408,7 +408,7 @@ public class GeminiLive {
     }
 
     private static String turnoDeTexto(String mensaje, String instrucciones, String voz) throws Exception {
-        if (Config.apiKey() == null) return "(Pega tu API key en Zomboid/VozGemini/config.properties)";
+        if (Config.apiKey() == null) return "(Falta tu API key de Gemini: aprieta la tecla de hablar para configurarla)";
         Conexion c = abrir(instrucciones, voz, false);
         JSONObject turnoTexto = new JSONObject()
                 .put("role", "user")

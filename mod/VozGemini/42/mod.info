@@ -1,7 +1,13 @@
 name=Voz Gemini
 id=VozGemini
-description=Habla con Gemini atravez del microfono.
+author=Vicente Rodriguez
+modversion=1.0.0
+versionMin=42.21
+url=https://github.com/Vicente-Rodriguez/VozGeminiPz
+description=Habla por voz con los NPC de Project A-Life. Cada uno te responde con su propia voz, personalidad y memoria (Gemini Live).
 poster=poster.png
-require=\ZombieBuddy
+icon=icon.png
+require=\ZombieBuddy,\ProjectALifeNPCs
+ZBVersionMin=2.3.0
 javaJarFile=media/java/VozGemini.jar
 javaPkgName=cl.vicrdriguez.vozgemini

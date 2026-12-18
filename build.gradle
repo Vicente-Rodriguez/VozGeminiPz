@@ -33,3 +33,33 @@ tasks.register('instalarMod', Copy) {
     from('mod/VozGemini') { exclude '**/*.jar', '**/.gitkeep' }
     from(jar) { into '42/media/java' }
 }
+// Arma la carpeta para subir al Steam Workshop: Zomboid/Workshop/VozGemini
+// Después, en el juego: menú principal > Workshop > Crear y actualizar ítems > VozGemini
+def carpetaWorkshop = "${System.getProperty('user.home')}/Zomboid/Workshop/VozGemini"
+tasks.register('prepararWorkshop') {
+    dependsOn jar
+    doLast {
+        // El contenido se arma de cero (así no quedan archivos viejos), pero workshop.txt se respeta:
+        // después de la primera subida guarda el id del ítem en Steam
+        delete "${carpetaWorkshop}/Contents"
+        copy {
+            from('mod/VozGemini') { exclude '**/*.jar', '**/.gitkeep' }
+            into "${carpetaWorkshop}/Contents/mods/VozGemini"
+        }
+        copy {
+            from(jar)
+            into "${carpetaWorkshop}/Contents/mods/VozGemini/42/media/java"
+        }
+        copy {
+            from 'workshop/preview.png'
+            into carpetaWorkshop
+        }
+        if (!file("${carpetaWorkshop}/workshop.txt").exists()) {
+            copy {
+                from 'workshop/workshop.txt'
+                into carpetaWorkshop
+            }
+        }
+        println "Listo para subir: ${carpetaWorkshop}"
+    }
+}
