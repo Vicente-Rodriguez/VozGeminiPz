@@ -1,0 +1,43 @@
+VERSION = 1,
+
+option VozGemini.Iniciativa
+{
+    type = boolean, default = true,
+    page = VozGemini, translation = VozGemini_Iniciativa,
+}
+
+option VozGemini.GanasDeHablar
+{
+    type = integer, min = 0, max = 300, default = 100,
+    page = VozGemini, translation = VozGemini_GanasDeHablar,
+}
+
+option VozGemini.CharlasEntreNPCs
+{
+    type = boolean, default = true,
+    page = VozGemini, translation = VozGemini_CharlasEntreNPCs,
+}
+
+option VozGemini.Groserias
+{
+    type = boolean, default = true,
+    page = VozGemini, translation = VozGemini_Groserias,
+}
+
+option VozGemini.Consecuencias
+{
+    type = boolean, default = true,
+    page = VozGemini, translation = VozGemini_Consecuencias,
+}
+
+option VozGemini.ValorAnteHordas
+{
+    type = boolean, default = true,
+    page = VozGemini, translation = VozGemini_ValorAnteHordas,
+}
+
+option VozGemini.ZombiesPorLuchador
+{
+    type = integer, min = 1, max = 10, default = 3,
+    page = VozGemini, translation = VozGemini_ZombiesPorLuchador,
+}

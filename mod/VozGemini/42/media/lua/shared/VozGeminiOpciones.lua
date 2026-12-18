@@ -1,0 +1,18 @@
+-- Opciones del mod (menú de sandbox al crear la partida). Si no existen, se usan estos valores.
+VozGeminiOpciones = {}
+
+local POR_DEFECTO = {
+    Iniciativa = true,
+    GanasDeHablar = 100,
+    CharlasEntreNPCs = true,
+    Groserias = true,
+    Consecuencias = true,
+    ValorAnteHordas = true,
+    ZombiesPorLuchador = 3,
+}
+
+function VozGeminiOpciones.valor(nombre)
+    local sv = SandboxVars and SandboxVars.VozGemini
+    if type(sv) == "table" and sv[nombre] ~= nil then return sv[nombre] end
+    return POR_DEFECTO[nombre]
+end

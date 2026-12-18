@@ -91,14 +91,23 @@ function V.evaluar(actor, shell, now)
     if now - e.revisadoMs < V.AJUSTES.cadaMs then return e end
     e.revisadoMs = now
 
+    -- Opciones de sandbox: se puede apagar, y ajustar cuántos zombies aguanta cada uno
+    local op = VozGeminiOpciones
+    if op and op.valor("ValorAnteHordas") == false then
+        e.estado = "normal"
+        return e
+    end
+    local porLuchador = (op and tonumber(op.valor("ZombiesPorLuchador"))) or V.AJUSTES.porLuchador
+    local calmaPor = math.max(1, porLuchador - 1)
+
     local zombies, cercano = contarZombies(shell)
     local peso, cuantos = aliados(actor, shell)
     local fuerza = fuerzaPropia(actor, shell, now) + peso
     local antes = e.estado
 
-    if zombies >= V.AJUSTES.minimo and zombies > fuerza * V.AJUSTES.porLuchador then
+    if zombies >= V.AJUSTES.minimo and zombies > fuerza * porLuchador then
         e.estado = "superado"
-    elseif antes == "superado" and zombies > fuerza * V.AJUSTES.calmaPor and zombies >= V.AJUSTES.minimo then
+    elseif antes == "superado" and zombies > fuerza * calmaPor and zombies >= V.AJUSTES.minimo then
         e.estado = "superado"   -- no vuelve a pelear apenas cae uno: espera a que de verdad bajen
     elseif cuantos >= 1 and zombies > 0 then
         e.estado = "confiado"

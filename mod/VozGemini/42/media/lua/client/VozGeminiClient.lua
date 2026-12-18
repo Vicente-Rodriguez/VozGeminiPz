@@ -8,8 +8,7 @@ local ESPERA_URGENTE = 4000    -- avisos urgentes ("¡cuidado, atrás tuyo!") pu
 local DISTANCIA_MAX  = 8       -- casillas (conversación)
 local DISTANCIA_SALUDO = 14    -- A-Life saluda desde hasta 14 casillas
 
--- Si los NPCs pueden decir garabatos (pon false si no quieres)
-local GROSERIAS = true
+-- Garabatos, iniciativa, charlas, etc. se configuran en las opciones de sandbox (VozGeminiOpciones)
 
 -- Sesión de conversación: cuánto tiempo se queda el NPC contigo
 local SESION_MS   = 20000      -- sigue esperándote 20 s después de la última frase
@@ -54,14 +53,13 @@ local REGLAS_BASE = "\n- Responde siempre en español, en primera persona, como 
     .. "\n- Mal: \"No tengo información sobre eso.\"  Bien: \"Ni idea. Y aunque supiera, no te conozco.\""
     .. "\n- Mal: \"Antes del brote yo era profesor.\"  Bien: \"Antes corregía pruebas... ahora cuento balas.\""
 
--- Groserías: va ANTES de REGLAS y REGLAS_INICIATIVA, porque esas copian REGLAS_BASE al crearse
-if GROSERIAS then
-    REGLAS_BASE = REGLAS_BASE
-        .. "\n- Puedes decir garabatos y groserías cuando tu personaje lo haría de verdad: con rabia, miedo,"
-        .. " dolor o en combate. Mientras más rudo sea tu personaje (saqueador, pandillero, ex recluso),"
-        .. " más groserías usa; alguien tranquilo o asustado usa pocas."
-        .. "\n- Nunca insultes por raza, religión, origen, género u orientación sexual."
-end
+-- Garabatos: se agrega según la opción de sandbox, en cada conversación
+local REGLAS_GROSERIAS = "LENGUAJE:"
+    .. "\n- Puedes decir garabatos y groserías cuando tu personaje lo haría de verdad: con rabia, miedo,"
+    .. " dolor o en combate. Mientras más rudo sea tu personaje (saqueador, pandillero, ex recluso),"
+    .. " más groserías usa; alguien tranquilo o asustado usa pocas."
+    .. "\n- Nunca insultes por raza, religión, origen, género u orientación sexual."
+local REGLAS_SIN_GROSERIAS = "LENGUAJE:\n- No digas garabatos ni groserías, aunque estés enojado o asustado."
 
 -- Cuando el jugador te habla
 local REGLAS = "REGLAS:"
@@ -73,6 +71,8 @@ local REGLAS = "REGLAS:"
     .. " con lo que estás haciendo según tu SITUACIÓN (contra qué peleas, por dónde, qué defiendes)."
     .. "\n- Si 'lo_que_diria_el_juego' empieza con un texto entre paréntesis (por ejemplo, que te insultó o"
     .. " te amenazó), es cómo te afectó lo que te dijo: reacciona a eso con tu personalidad (enojo, miedo, desprecio)."
+    .. "\n- Si pasa algo importante (te dice su nombre, te ayuda, te roba, te promete algo), llama también a la"
+    .. " función recordar para no olvidarlo nunca."
     .. "\n- Si la persona se despide o te pide que te vayas, la conversación TERMINA: despídete en pocas palabras"
     .. " según tu opinión de ella (\"Cuídate allá afuera\", \"Sí, sí, ándate\") y no le hagas más preguntas."
     .. REGLAS_BASE
@@ -84,6 +84,13 @@ local REGLAS_INICIATIVA = "REGLAS:"
     .. " Si ya le advertiste y sigue cerca sin hacerte nada, cambia: pregúntale qué quiere, relájate un poco,"
     .. " o sube el tono si de verdad te parece una amenaza."
     .. "\n- Nunca menciones el juego ni el mensaje."
+    .. REGLAS_BASE
+
+-- Cuando dos NPCs conversan entre ellos cerca tuyo
+local REGLAS_CHARLA = "REGLAS:"
+    .. "\n- Estás conversando con otro sobreviviente que está contigo, NO con el jugador."
+    .. "\n- El mensaje te dice la intención; dilo con tus palabras, natural, como entre compañeros."
+    .. "\n- Una sola frase corta. Nunca menciones el juego ni el mensaje."
     .. REGLAS_BASE
 
 local grabando = false
@@ -103,12 +110,28 @@ local DESPEDIDAS = {
 }
 local ESPERA_TRAS_DESPEDIDA = 120000 -- después de despedirse, no te habla por su cuenta en 2 minutos
 local ultimaVezNPC = {}
+local colaCharla = {}         -- frases entre NPCs esperando su turno para sonar
+local CHARLA_DISTANCIA = 10   -- solo se oyen con voz si están a esta distancia de ti
+local CHARLA_VIGENCIA = 10000 -- una frase que espera más que esto ya no tiene sentido decirla
 local ultimaVezGlobal = 0
 
 local function seguro(f, ...)
     local ok, r = pcall(f, ...)
     if ok then return r end
     return nil
+end
+
+-- Lee una opción de sandbox (o el valor por defecto si no existe)
+local function opcion(nombre, porDefecto)
+    if VozGeminiOpciones then
+        local v = seguro(VozGeminiOpciones.valor, nombre)
+        if v ~= nil then return v end
+    end
+    return porDefecto
+end
+
+local function lenguaje()
+    return opcion("Groserias", true) and REGLAS_GROSERIAS or REGLAS_SIN_GROSERIAS
 end
 
 local function agregar(lista, texto)
@@ -217,7 +240,7 @@ local function prepararNPC(npc)
     t = t .. " Tu nombre es " .. nombre .. " y nunca usas otro nombre."
 
     npc.nombre = nombre
-    npc.voz = elegirVoz(npc.uid, mujer)
+    npc.voz = (VozGeminiVoces and seguro(VozGeminiVoces.elegir, npc, mujer)) or elegirVoz(npc.uid, mujer)
     npc.identidad = t
     return npc
 end
@@ -234,6 +257,7 @@ local function armarInstrucciones(npc, player, reglas)
         agregar(partes, seguro(VozGeminiAcciones.describirOpciones, npc.opciones))
     end
     agregar(partes, reglas)
+    agregar(partes, lenguaje())
     -- La dirección de voz va al final: lo último que lee el modelo es lo que más respeta
     if VozGeminiEmocion then agregar(partes, seguro(VozGeminiEmocion.describir, npc, player)) end
     local texto = table.concat(partes, "\n\n")
@@ -261,6 +285,13 @@ local function mostrarRespuesta(texto)
     -- Respuesta vacía: no mostramos un globo en blanco
     if vacio then return end
 
+    if npc and not esError and npc.entreNPCs then
+        local mostrado = ProjectALife.SpeechBubbles
+            and seguro(ProjectALife.SpeechBubbles.show, npc.shell, texto, nil, "directed", npc.uid)
+        if not mostrado then npc.shell:Say(texto) end
+        return
+    end
+
     if npc and not esError then
         if VozGeminiMemoria then seguro(VozGeminiMemoria.guardar, npc.uid, dijo, texto) end
         -- ¿Te dijo "no des un paso más"? Desde ahora vigila si le haces caso
@@ -284,7 +315,7 @@ end
 
 -- ¿Esta frase de A-Life la debería decir Gemini? Devuelve el NPC o nil
 local function quiereHablar(shell, texto, opciones)
-    if grabando or esperando then return nil end
+    if grabando or esperando or not opcion("Iniciativa", true) then return nil end
     if type(texto) ~= "string" or texto == "" or string.sub(texto, 1, 1) == "[" then return nil end
     local player = getPlayer()
     if not player or type(opciones) ~= "table" or opciones.face ~= player then return nil end
@@ -364,6 +395,59 @@ local function puedeHablar(uid, urgente)
     return true
 end
 
+-- ===== Charlas entre NPCs =====
+
+-- ¿Esta frase es de un NPC a otro NPC, cerca tuyo? La ponemos en la fila para decirla con voz
+local function quizasCharlaEntreNPCs(shell, texto, opciones)
+    if not opcion("CharlasEntreNPCs", true) then return false end
+    if type(texto) ~= "string" or texto == "" or string.sub(texto, 1, 1) == "[" then return false end
+    local player = getPlayer()
+    if not player or type(opciones) ~= "table" or opciones.face == nil or opciones.face == player then return false end
+    local otro = seguro(ProjectALife.Speech.variable, opciones.face, "ALifeUID")
+    if not otro or tostring(otro) == "" then return false end
+    local dx, dy = shell:getX() - player:getX(), shell:getY() - player:getY()
+    if dx * dx + dy * dy > CHARLA_DISTANCIA * CHARLA_DISTANCIA then return false end
+    if #colaCharla >= 3 then return false end
+    table.insert(colaCharla, { shell = shell, otro = opciones.face, texto = texto, opciones = opciones,
+        ms = getTimestampMs() })
+    return true
+end
+
+-- Dice con voz la siguiente frase de la fila
+local function hablarConOtroNPC(item)
+    local player = getPlayer()
+    local uid = seguro(ProjectALife.Speech.variable, item.shell, "ALifeUID")
+    local record = uid and seguro(ProjectALife.TalkMenu.recordFor, tostring(uid))
+    if not record or not player then return false end
+    local npc = prepararNPC({ uid = tostring(uid), shell = item.shell, record = record })
+    local otroUid = seguro(ProjectALife.Speech.variable, item.otro, "ALifeUID")
+    local otroRecord = otroUid and seguro(ProjectALife.TalkMenu.recordFor, tostring(otroUid))
+    local otroNombre = otroRecord and seguro(ProjectALife.Names.of, otroRecord) or "tu compañero"
+
+    local partes = { npc.identidad }
+    if VozGeminiPersonalidad then agregar(partes, seguro(VozGeminiPersonalidad.describir, npc, player)) end
+    if VozGeminiVida then agregar(partes, seguro(VozGeminiVida.describir, npc, player)) end
+    agregar(partes, REGLAS_CHARLA)
+    agregar(partes, lenguaje())
+    if VozGeminiEmocion then agregar(partes, seguro(VozGeminiEmocion.describir, npc, player)) end
+    local mensaje = "Le estás hablando a " .. otroNombre .. ", otro sobreviviente que está contigo (NO al jugador)."
+        .. " El juego quiere que le digas algo con esta intención: \"" .. item.texto .. "\"."
+        .. " Dilo en español, con tus palabras, en una frase corta."
+
+    objetivo = npc
+    objetivo.iniciativa = true
+    objetivo.entreNPCs = true
+    objetivo.respaldo = function() if sayOriginal then sayOriginal(item.shell, item.texto, item.opciones) end end
+    if VozGemini_hablarPorSuCuenta(table.concat(partes, "\n\n"), npc.voz, mensaje) then
+        esperando = true
+        hablante = npc.shell
+        if VozGeminiSonido3D then seguro(VozGeminiSonido3D.actualizar, hablante) end
+        return true
+    end
+    objetivo = nil
+    return false
+end
+
 -- Envolvemos el "hablar" de A-Life para que sus frases dirigidas a ti las diga Gemini
 local function instalarIniciativa()
     local speech = ProjectALife and ProjectALife.Speech
@@ -383,6 +467,9 @@ local function instalarIniciativa()
             local ok2, tomado = pcall(hablarPorSuCuenta, npc, texto, opciones, original)
             if ok2 and tomado then return true end
         end
+        -- Dos NPCs conversando cerca tuyo: lo dirá Gemini cuando le toque
+        local ok3, enFila = pcall(quizasCharlaEntreNPCs, shell, texto, opciones)
+        if ok3 and enFila then return true end
         return original(shell, texto, opciones)
     end
     speech.vozGeminiIniciativa = true
@@ -415,9 +502,14 @@ Events.OnKeyStartPressed.Add(function(key)
     abrirSesion(objetivo, player)
     pcall(player.faceThisObject, player, npc.shell)
     seguro(ProjectALife.Speech.face, npc.shell, player)
-    if VozGemini_empezarGrabacion() then
+    -- Armamos todo AHORA: así Gemini se conecta mientras hablas y responde apenas sueltas la tecla
+    objetivo.opciones = VozGeminiAcciones and seguro(VozGeminiAcciones.opciones, objetivo, player) or {}
+    local instrucciones = armarInstrucciones(objetivo, player, REGLAS)
+    if VozGemini_empezarConversacion(instrucciones, objetivo.voz) then
         grabando = true
         player:Say("(hablándole a " .. objetivo.nombre .. ")")
+    else
+        objetivo = nil
     end
 end)
 
@@ -426,12 +518,12 @@ Events.OnKeyPressed.Add(function(key)
     if key ~= TECLA or not grabando then return end
     grabando = false
     local player = getPlayer()
-    objetivo.opciones = VozGeminiAcciones and seguro(VozGeminiAcciones.opciones, objetivo, player) or {}
-    local instrucciones = armarInstrucciones(objetivo, player, REGLAS)
-    if VozGemini_enviarAGemini(instrucciones, objetivo.voz) then
+    if VozGemini_terminarConversacion() then
         esperando = true
         hablante = objetivo.shell
         if VozGeminiSonido3D then seguro(VozGeminiSonido3D.actualizar, hablante) end
+        -- Señal inmediata de que te escuchó, mientras piensa
+        pcall(objetivo.shell.Say, objetivo.shell, "...")
     else
         objetivo = nil
         if player then player:Say("(muy corto, mantén apretada la K)") end
@@ -468,9 +560,20 @@ Events.OnTick.Add(function()
         end
     end
 
+    -- Charlas entre NPCs que esperan su turno (tienen prioridad: ya están conversando)
+    if not grabando and not esperando and #colaCharla > 0 and not VozGemini_estaHablando() then
+        local item = table.remove(colaCharla, 1)
+        local vieja = getTimestampMs() - item.ms > CHARLA_VIGENCIA
+        local muerto = seguro(item.shell.isDead, item.shell) == true
+        if not muerto and (vieja or not pcall(hablarConOtroNPC, item) or not esperando) then
+            -- No alcanzó: que al menos aparezca el globo de A-Life
+            if sayOriginal and not vieja then pcall(sayOriginal, item.shell, item.texto, item.opciones) end
+        end
+    end
+
     -- El NPC reacciona por su cuenta a lo que pasa (te ve llegar, te acercas, zombies, silencio...)
     if not grabando and not esperando and not despedido and player and VozGeminiReacciones
-            and not VozGemini_estaHablando() then
+            and opcion("Iniciativa", true) and not VozGemini_estaHablando() then
         local r = seguro(VozGeminiReacciones.revisar, player, puedeHablar, sesion and sesion.uid)
         if r then
             local ahora = getTimestampMs()
@@ -482,6 +585,13 @@ Events.OnTick.Add(function()
     end
 
     if not esperando then return end
+
+    -- ¿El NPC decidió recordar algo importante? Se guarda para siempre en su memoria
+    local hecho = VozGemini_tomarHecho()
+    while hecho ~= nil do
+        if objetivo and VozGeminiMemoria then seguro(VozGeminiMemoria.recordar, objetivo.uid, hecho) end
+        hecho = VozGemini_tomarHecho()
+    end
 
     -- ¿Gemini pidió pasarle algo al juego? Lo ejecutamos en A-Life y le contestamos
     local frase = VozGemini_siguienteAccion()

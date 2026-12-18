@@ -1,46 +1,71 @@
-# Voz Gemini: habla por voz con la IA en Project Zomboid
+# Voz Gemini: conversa por voz con los NPCs de Project Zomboid
 
-Mod para **Project Zomboid (Build 42)** que te permite **conversar por voz** con Google Gemini dentro del juego: mantienes una tecla, hablas por tu micrófono y te responden con **voz real** y un globo de texto sobre el personaje.
+Mod para **Project Zomboid (Build 42)** que reemplaza el chat de texto de **Project A-Life** por **conversaciones de voz**. Mantienes una tecla, le hablas al NPC por tu micrófono y te responde con una voz propia, en español, según su personalidad, su facción, lo que piensa de ti y lo que está pasando a su alrededor.
 
-> **En desarrollo.** Próximo objetivo: conversar con los NPCs de **Project A-Life**, cada uno con su propia personalidad, facción y voz.
-
-<!-- Aquí va un GIF o video de demo -->
+<!-- DEMO: graba un clip corto (OBS o la barra de juegos de Windows, Win+G), conviértelo a GIF o súbelo a YouTube y reemplaza esta línea, por ejemplo:
+![Demo](docs/demo.gif)
+-->
 
 ---
 
 ## Qué hace
 
-- **Push-to-talk:** mantén **K**, habla y suelta.
-- Graba el micrófono desde Java (PCM 16 kHz, mono) **en un hilo aparte**, sin congelar el juego.
-- Envía el audio a la **Gemini Live API** por WebSocket y **reproduce la respuesta en voz a medida que llega** (PCM 24 kHz).
-- Muestra la **transcripción** de la respuesta en el globo de diálogo del personaje.
-- La API key se guarda en un archivo **fuera del mod** que el propio mod crea la primera vez: nunca queda en el código ni en el repositorio.
+**Conversación**
+- **Push-to-talk:** mantén **K**, habla y suelta. El NPC te mira, se queda contigo mientras conversan y sigue con lo suyo cuando te despides.
+- **Respuesta rápida:** la conexión con Gemini se abre apenas aprietas la tecla y el audio se envía mientras hablas, así que la respuesta empieza poco después de soltar.
+- **Integrado con A-Life:** lo que dices pasa por el mismo sistema que el chat de texto (presentarse, reputación, unirse al grupo, misiones, órdenes) y la respuesta de voz es coherente con lo que el juego decidió.
+
+**Personajes**
+- Cada NPC tiene **personalidad propia** (oficio antes del brote, de dónde viene, muletillas, miedos y deseos), siempre la misma para el mismo NPC.
+- **Voz según el personaje:** un saqueador suena ronco, un policía firme, un civil recién llegado suave o nervioso (30 voces de Gemini).
+- **Emoción en la voz:** susurra si hay zombies cerca, grita con rabia si es tu enemigo, jadea si está herido, suena cálido si le caes bien.
+- **Memoria:** recuerda sus últimas conversaciones contigo y guarda para siempre los hechos importantes (tu nombre, si lo salvaste, si le robaste).
+
+**Iniciativa**
+- Los NPCs **te hablan solos:** te saludan o te advierten cuando te ven llegar, te gritan si un zombie viene por tu espalda, comentan si estás sangrando o sacan tema si llevan rato en silencio.
+- **Charlas entre NPCs con voz:** cuando dos conversan cerca tuyo, también se oyen.
+
+**Consecuencias**
+- Insultos y amenazas **bajan tu reputación** con el NPC y su grupo.
+- Si te dice "no des un paso más" y lo das, **saca el arma y te apunta**. Si das otro, **te ataca**.
+- Puedes **suplicar o disculparte** para calmar las cosas; si te perdona, su grupo deja de atacarte.
+
+**Mundo**
+- **Sonido 3D:** la voz baja con la distancia, se ubica a la izquierda o la derecha y suena apagada detrás de paredes.
+- **Valor ante las hordas:** un NPC solo contra muchos zombies retrocede; en grupo les hace frente.
+
+Todo se puede ajustar o apagar desde las **opciones de sandbox** al crear la partida.
 
 ## Cómo funciona
 
-Lua (el lenguaje de mods de Zomboid) no puede usar el micrófono ni conectarse a internet. Java sí. Con **ZombieBuddy** se exponen funciones Java a Lua, y así cada lenguaje hace lo que mejor sabe:
+Lua (el lenguaje de mods de Zomboid) no puede usar el micrófono ni conectarse a internet. Java sí. Con **ZombieBuddy** se exponen funciones Java a Lua, y cada lenguaje hace lo que mejor sabe: Java maneja el audio y la conexión, Lua conoce el juego y a los NPCs.
 
 ```mermaid
 sequenceDiagram
     actor Jugador
-    participant Lua as Lua (juego)
+    participant Lua as Lua (juego + A-Life)
     participant Java as Java (ZombieBuddy)
     participant Gemini as Gemini Live API
 
     Jugador->>Lua: Mantiene K
-    Lua->>Java: VozGemini_empezarGrabacion()
-    Note over Java: Graba el micrófono<br/>en un hilo aparte
-    Jugador->>Lua: Suelta K
-    Lua->>Java: VozGemini_enviarAGemini()
-    Java->>Gemini: setup + activityStart + audio + activityEnd
-    Gemini-->>Java: Audio de respuesta (streaming)
-    Note over Java: Reproduce la voz<br/>mientras llega
-    Gemini-->>Java: Transcripción + turnComplete
-    loop Cada tick
-        Lua->>Java: VozGemini_obtenerRespuesta()
+    Lua->>Lua: Arma las instrucciones del NPC<br/>(personalidad, memoria, situación)
+    Lua->>Java: VozGemini_empezarConversacion()
+    par Mientras el jugador habla
+        Java->>Gemini: Conexión + configuración
+        Java->>Gemini: Audio del micrófono en vivo
     end
-    Java-->>Lua: Texto de la respuesta
-    Lua->>Jugador: Globo de diálogo
+    Jugador->>Lua: Suelta K
+    Lua->>Java: VozGemini_terminarConversacion()
+    Java->>Gemini: activityEnd
+    Gemini-->>Java: Llamada a decir_en_el_juego
+    Java-->>Lua: Lo que dijo el jugador (en frase de chat)
+    Lua->>Lua: A-Life decide (reputación, misión, orden...)
+    Lua->>Java: Resultado de A-Life
+    Java->>Gemini: toolResponse
+    Gemini-->>Java: Voz de la respuesta (streaming)
+    Note over Java: Reproduce con sonido 3D<br/>mientras llega
+    Java-->>Lua: Transcripción
+    Lua->>Jugador: Globo de diálogo sobre el NPC
 ```
 
 ## Tecnologías
@@ -50,8 +75,9 @@ sequenceDiagram
 | Lógica principal | Java 25, Gradle |
 | Scripting del juego | Lua (Kahlua) |
 | Mods Java en Zomboid | [ZombieBuddy](https://github.com/zed-0xff/ZombieBuddy) |
-| IA de voz | Gemini Live API (WebSocket, audio nativo) |
-| Audio | `javax.sound.sampled` |
+| NPCs | [Project A-Life](https://steamcommunity.com/sharedfiles/filedetails/?id=3803984183) |
+| IA de voz | Gemini Live API (WebSocket, audio nativo, function calling) |
+| Audio | `javax.sound.sampled` (captura, mezcla estéreo, filtro paso bajo) |
 | Red / JSON | `java.net.http.WebSocket`, `org.json` |
 
 ## Estructura del proyecto
@@ -59,39 +85,70 @@ sequenceDiagram
 ```
 VozGeminiPz/
 ├── src/main/java/cl/vicrdriguez/vozgemini/
-│   ├── Main.java           # Punto de entrada (lo ejecuta ZombieBuddy al cargar)
-│   ├── VozGeminiLua.java   # Funciones globales expuestas a Lua
-│   ├── Grabadora.java      # Captura del micrófono (push-to-talk)
-│   ├── GeminiLive.java     # Conexión WebSocket con Gemini Live
-│   ├── Reproductor.java    # Reproduce la voz de la respuesta
-│   └── Config.java         # Crea la plantilla de config.properties y lee la API key
-├── mod/VozGemini/          # Carpeta del mod tal como va en Zomboid/mods
-│   ├── common/
-│   └── 42/
-│       ├── mod.info
-│       ├── poster.png
-│       └── media/lua/client/VozGeminiClient.lua
-└── build.gradle            # Compila e instala el mod (tarea instalarMod)
+│   ├── Main.java                 # Punto de entrada (lo ejecuta ZombieBuddy al cargar)
+│   ├── VozGeminiLua.java         # Funciones globales expuestas a Lua
+│   ├── Grabadora.java            # Micrófono en trozos de 100 ms
+│   ├── GeminiLive.java           # WebSocket con Gemini: audio en vivo, funciones, errores
+│   ├── Reproductor.java          # Voz en estéreo con volumen, paneo y efecto de pared
+│   └── Config.java               # Crea config.properties y lee la API key
+├── mod/VozGemini/42/
+│   ├── mod.info
+│   └── media/
+│       ├── sandbox-options.txt   # Opciones del mod en el menú del juego
+│       └── lua/
+│           ├── client/
+│           │   ├── VozGeminiClient.lua         # Teclas, sesión, respuestas, iniciativa
+│           │   ├── VozGeminiAcciones.lua       # Pasa lo que dijiste al sistema de A-Life
+│           │   ├── VozGeminiConsecuencias.lua  # Reputación, tensión, advertencias, perdón
+│           │   ├── VozGeminiReacciones.lua     # Cuándo un NPC te habla por su cuenta
+│           │   ├── VozGeminiSituacion.lua      # Qué está pasando alrededor del NPC
+│           │   ├── VozGeminiEmocion.lua        # Cómo debe sonar su voz ahora
+│           │   ├── VozGeminiPersonalidad.lua   # Rasgos fijos de cada NPC
+│           │   ├── VozGeminiVida.lua           # Su grupo, compañeros y actividad
+│           │   ├── VozGeminiMemoria.lua        # Conversaciones y hechos importantes
+│           │   ├── VozGeminiVoces.lua          # Voz según el personaje
+│           │   └── VozGeminiSonido3D.lua       # Distancia, dirección y paredes
+│           ├── server/
+│           │   └── VozGeminiValor.lua          # Retirarse o pelear según la horda
+│           └── shared/
+│               ├── VozGeminiOpciones.lua       # Lee las opciones de sandbox
+│               └── Translate/                  # Textos del menú (ES y EN)
+└── build.gradle                  # Compila e instala el mod (tarea instalarMod)
 ```
 
 ## Instalación (jugadores)
 
 **Requisitos**
 - Project Zomboid **Build 42**
-- [ZombieBuddy](https://steamcommunity.com/sharedfiles/filedetails/?id=3619862853) instalado (una sola vez, con su instalador)
+- [ZombieBuddy](https://steamcommunity.com/sharedfiles/filedetails/?id=3619862853), instalado con su instalador
+- [Project A-Life](https://steamcommunity.com/sharedfiles/filedetails/?id=3803984183)
+- Un micrófono
 - Una **API key de Gemini** (se crea gratis en [Google AI Studio](https://aistudio.google.com/), con límites de uso)
 
 **Pasos**
 1. Copia la carpeta `mod/VozGemini` a `%USERPROFILE%\Zomboid\mods\`, con el `VozGemini.jar` compilado en `42/media/java/`.
-2. En el juego, activa **ZombieBuddy** y **Voz Gemini** en el menú de Mods. ZombieBuddy te pedirá aprobar el mod Java.
-3. La primera vez que carga, el mod crea el archivo `%USERPROFILE%\Zomboid\VozGemini\config.properties` con las instrucciones. Ábrelo y pega tu key después del `=`:
+2. En el juego, activa **ZombieBuddy**, **Project A-Life** y **Voz Gemini**. ZombieBuddy te pedirá aprobar el mod Java.
+3. La primera vez que carga, el mod crea `%USERPROFILE%\Zomboid\VozGemini\config.properties`. Ábrelo y pega tu key después del `=`:
    ```properties
    apiKey=TU_API_KEY
    ```
    No hace falta reiniciar el juego: el mod lee el archivo cada vez que hablas.
-4. Entra a una partida, **mantén K**, habla y suelta. Si falta la key, el mismo globo de diálogo te dice dónde ponerla.
+4. Al crear la partida, revisa la página **Voz Gemini** en las opciones de sandbox.
+5. Acércate a un NPC, **mantén K**, habla y suelta. El menú de A-Life sigue disponible con su otra tecla para comerciar o dar órdenes.
 
-El archivo de configuración queda fuera de la carpeta del mod a propósito: así no se borra cuando el mod se actualiza desde el Workshop.
+El archivo de configuración queda fuera de la carpeta del mod a propósito: así no se borra cuando el mod se actualiza, y la key nunca queda en el código.
+
+## Opciones
+
+| Opción | Qué hace |
+|---|---|
+| Los NPC te hablan por su cuenta | Saludos, advertencias, avisos de zombies y charla sin apretar K |
+| Ganas de hablar (%) | Qué tan seguido reaccionan solos (0 = solo urgencias) |
+| Charlas entre NPC con voz | Voz para las conversaciones entre NPCs cerca tuyo (usa más cuota) |
+| Permitir garabatos | Groserías cuando el personaje lo haría |
+| Consecuencias de lo que dices | Reputación, advertencias, sacar el arma, atacar |
+| Los NPC miden la horda | Retirarse si están en desventaja |
+| Zombies que aguanta cada luchador | Cuántos zombies por NPC antes de retirarse |
 
 ## Compilar (desarrollo)
 
@@ -101,31 +158,41 @@ Necesitas **JDK 25** y Project Zomboid instalado en la ruta por defecto de Steam
 ./gradlew instalarMod
 ```
 
-Compila el `.jar` y lo copia automáticamente a `%USERPROFILE%\Zomboid\mods\VozGemini\42\media\java\`.
+Compila el `.jar` y copia el mod completo a `%USERPROFILE%\Zomboid\mods\VozGemini\`. Cada `.jar` nuevo hay que aprobarlo otra vez en ZombieBuddy.
+
+El registro del juego (`%USERPROFILE%\Zomboid\console.txt`) muestra todo lo que hace el mod con el prefijo `[VozGemini]`: cuánto tardó en conectar y en responder, qué decidió A-Life, cambios de reputación, advertencias y reacciones.
 
 ## Roadmap
 
-- [x] Puente Java ↔ Lua con ZombieBuddy
-- [x] Grabación de micrófono push-to-talk
-- [x] Conversación por voz con Gemini Live (voz + transcripción)
-- [ ] Hablar con los NPCs de Project A-Life (nombre, facción, actitud hacia el jugador)
-- [ ] Voz distinta para cada NPC
-- [ ] Opciones del mod dentro del juego (tecla, voz, API key)
-- [ ] Sesión persistente para responder más rápido
+- [x] Puente Java y Lua con ZombieBuddy
+- [x] Conversación por voz con Gemini Live
+- [x] Integración con el chat, la reputación y las misiones de A-Life
+- [x] Personalidad, memoria y voz distinta para cada NPC
+- [x] Emoción en la voz según la situación
+- [x] NPCs que hablan por su cuenta y entre ellos
+- [x] Consecuencias: advertencias, armas, hostilidad y perdón
+- [x] Sonido 3D con paredes
+- [x] Audio en vivo para responder más rápido
+- [x] Opciones del mod dentro del juego
+- [ ] Multijugador
 - [ ] Publicación en Steam Workshop
 
 ## Notas
 
-- Cada jugador usa **su propia API key** y su propia cuota de Gemini.
+- Cada jugador usa **su propia API key** y su propia cuota de Gemini. Si se acaba, el juego te lo avisa en el globo de diálogo.
 - Los mods Java tienen acceso completo al computador; por eso el código es abierto, para que puedas revisarlo.
-- Por ahora la voz sale directamente por tus parlantes (no tiene volumen por distancia dentro del juego).
+- Pensado para partidas de un jugador.
 
 ## Créditos
 
 - [ZombieBuddy](https://github.com/zed-0xff/ZombieBuddy), de Zed: framework que hace posibles los mods Java.
-- Project A-Life: mod de NPCs con el que se integrará este proyecto.
+- [Project A-Life](https://steamcommunity.com/sharedfiles/filedetails/?id=3803984183): el mod de NPCs sobre el que funciona este proyecto.
 - Google Gemini Live API.
 - Project Zomboid, de The Indie Stone.
+
+## Licencia
+
+[MIT](LICENSE)
 
 ## Autor
 

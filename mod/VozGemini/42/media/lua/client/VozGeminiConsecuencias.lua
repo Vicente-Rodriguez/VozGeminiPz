@@ -291,7 +291,12 @@ end
 
 -- Lo que dijiste por voz según Gemini: "amable", "neutral", "grosero", "insulto" o "amenaza"
 -- Devuelve un texto para Gemini con la consecuencia (o nil si no hubo) y la acción ("arma"/"hostil"/nil)
+local function activas()
+    return not VozGeminiOpciones or VozGeminiOpciones.valor("Consecuencias") ~= false
+end
+
 function C.porTono(npc, player, tono)
+    if not activas() then return nil, nil end
     if (tono == "suplica" or tono == "disculpa") and npc and player then
         return calmar(npc, player, tono)
     end
@@ -338,7 +343,7 @@ end
 
 -- El NPC te acaba de advertir ("no des un paso más"): anotamos a qué distancia estabas
 function C.anotarAdvertencia(npc, player, linea)
-    if not npc or not player or teTieneConfianza(npc, player) then return false end
+    if not npc or not player or not activas() or teTieneConfianza(npc, player) then return false end
     -- Si ya es tu enemigo, no hay nada que advertir: ya te ataca
     if seguro(ProjectALife.Relations.hostileToPlayer, registroDe(npc), player) == true then return false end
     local a = advertencias[npc.uid]

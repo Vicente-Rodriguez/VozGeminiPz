@@ -1,0 +1,17 @@
+{
+  "Sandbox_VozGemini": "Gemini Voice",
+  "Sandbox_VozGemini_Iniciativa": "NPCs talk to you on their own",
+  "Sandbox_VozGemini_Iniciativa_tooltip": "They greet you, warn you, call out zombies and start conversations without pressing K.",
+  "Sandbox_VozGemini_GanasDeHablar": "Chattiness (%)",
+  "Sandbox_VozGemini_GanasDeHablar_tooltip": "How often they react on their own. 100 = normal, 0 = urgent only, 200 = very talkative.",
+  "Sandbox_VozGemini_CharlasEntreNPCs": "Voiced NPC-to-NPC chatter",
+  "Sandbox_VozGemini_CharlasEntreNPCs_tooltip": "When two NPCs talk near you, Gemini voices them. Uses more API quota.",
+  "Sandbox_VozGemini_Groserias": "Allow swearing",
+  "Sandbox_VozGemini_Groserias_tooltip": "NPCs may swear when their character would (anger, fear, combat).",
+  "Sandbox_VozGemini_Consecuencias": "Consequences for what you say",
+  "Sandbox_VozGemini_Consecuencias_tooltip": "Insults and threats lower reputation; ignoring a warning makes them draw and possibly attack.",
+  "Sandbox_VozGemini_ValorAnteHordas": "NPCs size up the horde",
+  "Sandbox_VozGemini_ValorAnteHordas_tooltip": "Alone against many zombies they back off; in a group they stand their ground.",
+  "Sandbox_VozGemini_ZombiesPorLuchador": "Zombies each fighter can handle",
+  "Sandbox_VozGemini_ZombiesPorLuchador_tooltip": "If there are more zombies than this per NPC in the group, they retreat."
+}

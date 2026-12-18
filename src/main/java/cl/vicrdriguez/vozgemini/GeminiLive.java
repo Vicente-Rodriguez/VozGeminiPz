@@ -9,7 +9,6 @@ import java.net.http.HttpClient;
 import java.net.http.WebSocket;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
 import java.util.Base64;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -39,6 +38,14 @@ public class GeminiLive {
     private static final ConcurrentLinkedQueue<JSONObject> acciones = new ConcurrentLinkedQueue<>();
     private static JSONObject accionActual = null;          // solo la usa el hilo del juego
     private static volatile String ultimaLineaJuego = null; // lo último que decidió A-Life
+    private static final ConcurrentLinkedQueue<String> hechos = new ConcurrentLinkedQueue<>(); // para la memoria
+
+    // Audio en vivo: lo que manda el micrófono mientras la conexión se prepara o ya está lista
+    private static final ConcurrentLinkedQueue<byte[]> audioPendiente = new ConcurrentLinkedQueue<>();
+    private static volatile boolean soltoTecla = false;
+    private static volatile boolean cancelado = false;
+
+    // ===== Lo que lee Lua =====
 
     public static String tomarRespuesta() {
         String r = respuesta;
@@ -52,6 +59,11 @@ public class GeminiLive {
         return r;
     }
 
+    // Un hecho importante que el NPC decidió recordar (o null)
+    public static String tomarHecho() {
+        return hechos.poll();
+    }
+
     // Lua pregunta: ¿Gemini pidió pasarle algo al juego? Devuelve la frase o null
     public static String siguienteAccion() {
         accionActual = acciones.poll();
@@ -59,7 +71,8 @@ public class GeminiLive {
         JSONObject args = accionActual.optJSONObject("args");
         return args == null ? "" : args.optString("frase", "");
     }
-    // Cómo le habló el jugador al NPC según Gemini (amable, neutral, grosero, insulto, amenaza)
+
+    // Cómo le habló el jugador al NPC según Gemini (amable, neutral, grosero, insulto, amenaza...)
     public static String accionTono() {
         if (accionActual == null) return "neutral";
         JSONObject args = accionActual.optJSONObject("args");
@@ -78,41 +91,74 @@ public class GeminiLive {
         JSONObject accion = accionActual;
         accionActual = null;
         ultimaLineaJuego = linea;
+        responderFuncion(accion, new JSONObject()
+                .put("resultado", resultado == null ? "sin_efecto" : resultado)
+                .put("lo_que_diria_el_juego", linea == null ? "" : linea));
+    }
+
+    private static void responderFuncion(JSONObject llamada, JSONObject resultado) {
         WebSocket ws = conexion;
-        if (accion == null || ws == null) return;
+        if (llamada == null || ws == null) return;
         JSONObject funcion = new JSONObject()
-                .put("id", accion.optString("id"))
-                .put("name", accion.optString("name"))
-                .put("response", new JSONObject()
-                        .put("resultado", resultado == null ? "sin_efecto" : resultado)
-                        .put("lo_que_diria_el_juego", linea == null ? "" : linea));
+                .put("id", llamada.optString("id"))
+                .put("name", llamada.optString("name"))
+                .put("response", resultado);
         JSONObject msg = new JSONObject().put("toolResponse", new JSONObject()
                 .put("functionResponses", new JSONArray().put(funcion)));
-        ws.sendText(msg.toString(), true).exceptionally(e -> {
-            System.out.println("[VozGemini] No se pudo responder la accion: " + e);
-            return null;
-        });
+        try {
+            enviarTexto(ws, msg);
+        } catch (Exception e) {
+            System.out.println("[VozGemini] No se pudo responder la funcion: " + e);
+        }
     }
 
-    // El jugador le habla al NPC (con audio)
-    public static boolean conversar(byte[] audio, String instrucciones, String voz) {
-        return iniciar(audio, null, instrucciones, voz);
+    // ===== El jugador habla: se conecta al apretar la tecla y manda el audio en vivo =====
+
+    // Apretar K: empieza a grabar y, en paralelo, conecta con Gemini
+    public static boolean empezarConversacion(String instrucciones, String voz) {
+        if (ocupado) return false;
+        audioPendiente.clear();
+        soltoTecla = false;
+        cancelado = false;
+        if (!Grabadora.empezar(audioPendiente::add)) return false;
+        ocupado = true;
+        lanzar(() -> turnoDeVoz(instrucciones, voz == null ? "Puck" : voz));
+        return true;
     }
 
-    // El NPC le habla primero al jugador (con un texto que le indica qué decir)
+    // Soltar K: deja de grabar. Devuelve false si fue muy corto (y se cancela)
+    public static boolean terminarConversacion() {
+        int bytes = Grabadora.detener();
+        if (respuesta != null) { soltoTecla = true; return true; } // ya hay un aviso que mostrar (error)
+        if (bytes < Grabadora.BYTES_POR_SEGUNDO / 2) { // menos de medio segundo
+            cancelado = true;
+            soltoTecla = true;
+            return false;
+        }
+        soltoTecla = true;
+        return true;
+    }
+
+    // ===== El NPC habla primero (con un texto que le dice la intención) =====
+
     public static boolean conversarTexto(String mensaje, String instrucciones, String voz) {
-        return iniciar(null, mensaje, instrucciones, voz);
-    }
-
-    private static boolean iniciar(byte[] audio, String mensaje, String instrucciones, String voz) {
         if (ocupado) return false;
         ocupado = true;
+        lanzar(() -> turnoDeTexto(mensaje, instrucciones, voz == null ? "Puck" : voz));
+        return true;
+    }
+
+    private interface Turno { String correr() throws Exception; }
+
+    private static void lanzar(Turno turno) {
         Thread t = new Thread(() -> {
             try {
-                respuesta = turno(audio, mensaje, instrucciones, voz == null ? "Puck" : voz);
+                String r = turno.correr();
+                if (r != null) respuesta = r;
             } catch (Exception e) {
+                String aviso = traducirError(e);
                 System.out.println("[VozGemini] Error con Gemini: " + e);
-                respuesta = "(error: " + e.getMessage() + ")";
+                respuesta = aviso;
             } finally {
                 conexion = null;
                 ocupado = false;
@@ -120,13 +166,29 @@ public class GeminiLive {
         }, "VozGemini-Gemini");
         t.setDaemon(true);
         t.start();
-        return true;
     }
 
+    // Mensajes claros para los errores más comunes
+    static String traducirError(Throwable e) {
+        Throwable causa = e;
+        while (causa.getCause() != null && causa.getCause() != causa) causa = causa.getCause();
+        String t = (String.valueOf(e.getMessage()) + " " + causa.getMessage()).toLowerCase();
+        if (t.contains("quota") || t.contains("exhausted") || t.contains("rate limit") || t.contains("429"))
+            return "(Se acabó tu cuota de Gemini por ahora. Espera un rato o revisa tu plan en aistudio.google.com)";
+        if (t.contains("api key") || t.contains("api_key") || t.contains("permission") || t.contains("unauthenticated"))
+            return "(Tu API key de Gemini no es válida. Revísala en Zomboid/VozGemini/config.properties)";
+        if (causa instanceof TimeoutException)
+            return "(Gemini tardó demasiado en responder)";
+        if (causa instanceof java.net.ConnectException || causa instanceof java.nio.channels.UnresolvedAddressException
+                || t.contains("connect") || t.contains("timed out"))
+            return "(No hay conexión con Gemini. Revisa tu internet)";
+        return "(error: " + causa.getMessage() + ")";
+    }
 
-    // La función que Gemini puede llamar para pasarle al juego lo que dijo el jugador
+    // ===== Las funciones que Gemini puede llamar =====
+
     private static JSONArray herramientas() {
-        JSONObject funcion = new JSONObject()
+        JSONObject decir = new JSONObject()
                 .put("name", "decir_en_el_juego")
                 .put("description", "Pasa al juego lo que el jugador te acaba de decir, para que se apliquen sus efectos "
                         + "(presentarte, reputación, caminar juntos, unirse al grupo, trabajos, órdenes). "
@@ -158,23 +220,47 @@ public class GeminiLive {
                                                 + "en paz) o 'disculpa' (te pide perdón o intenta calmar las cosas). "
                                                 + "Si solo dijo garabatos al aire, sin ser contra ti, es 'neutral'.")))
                         .put("required", new JSONArray().put("frase").put("tono")));
-        return new JSONArray().put(new JSONObject().put("functionDeclarations", new JSONArray().put(funcion)));
+        JSONObject recordar = new JSONObject()
+                .put("name", "recordar")
+                .put("description", "Guarda para siempre un hecho IMPORTANTE sobre esta persona o sobre lo que pasó entre "
+                        + "ustedes: su nombre si te lo dijo, de dónde viene, si te ayudó, te salvó, te robó, te mintió, "
+                        + "te prometió algo o te pidió algo importante. NO la uses para charla normal. Puedes llamarla "
+                        + "junto con decir_en_el_juego.")
+                .put("parameters", new JSONObject()
+                        .put("type", "OBJECT")
+                        .put("properties", new JSONObject()
+                                .put("hecho", new JSONObject()
+                                        .put("type", "STRING")
+                                        .put("description", "El hecho, corto y en español, en tercera persona. "
+                                                + "Ejemplos: 'Se llama Vicente', 'Me salvó de tres zombies en la gasolinera', "
+                                                + "'Prometió traerme vendas'.")))
+                        .put("required", new JSONArray().put("hecho")));
+        return new JSONArray().put(new JSONObject().put("functionDeclarations",
+                new JSONArray().put(decir).put(recordar)));
     }
 
-    private static String turno(byte[] audio, String mensaje, String instrucciones, String voz) throws Exception {
-        String key = Config.apiKey();
-        if (key == null) return "(Pega tu API key en Zomboid/VozGemini/config.properties)";
+    // ===== Conexión =====
 
-        Oyente oyente = new Oyente();
-        WebSocket ws = CLIENTE
-                .newWebSocketBuilder()
-                .buildAsync(URI.create((afectivo ? URL_AFECTIVO : URL) + key), oyente)
+    private static class Conexion {
+        WebSocket ws;
+        Oyente oyente;
+    }
+
+    // Conecta y manda la configuración: modelo, voz, personalidad, transcripción y funciones
+    private static Conexion abrir(String instrucciones, String voz, boolean conFunciones) throws Exception {
+        String key = Config.apiKey();
+        if (key == null) throw new IllegalStateException("sin_key");
+
+        long t0 = System.currentTimeMillis();
+        Conexion c = new Conexion();
+        c.oyente = new Oyente();
+        c.ws = CLIENTE.newWebSocketBuilder()
+                .buildAsync(URI.create((afectivo ? URL_AFECTIVO : URL) + key), c.oyente)
                 .get(10, TimeUnit.SECONDS);
         acciones.clear();
-        conexion = ws;
+        conexion = c.ws;
         ultimaLineaJuego = null;
 
-        // 1) Configuración: modelo, voz, personalidad y transcripción
         JSONObject generacion = new JSONObject()
                 .put("responseModalities", new JSONArray().put("AUDIO"))
                 .put("speechConfig", new JSONObject()
@@ -190,63 +276,97 @@ public class GeminiLive {
                 .put("outputAudioTranscription", new JSONObject())
                 .put("realtimeInputConfig", new JSONObject()
                         .put("automaticActivityDetection", new JSONObject().put("disabled", true)));
-        // La función del juego solo tiene sentido cuando el jugador habla
-        if (audio != null) setup.put("tools", herramientas());
-        ws.sendText(new JSONObject().put("setup", setup).toString(), true).join();
+        if (conFunciones) setup.put("tools", herramientas());
+        enviarTexto(c.ws, new JSONObject().put("setup", setup));
         try {
-            oyente.setupListo.get(10, TimeUnit.SECONDS);
+            c.oyente.setupListo.get(10, TimeUnit.SECONDS);
         } catch (ExecutionException e) {
             // Si la API no acepta el diálogo afectivo, lo apagamos y reintentamos una vez sin él
-            if (afectivo) {
+            if (afectivo && !esErrorDeCuentaOKey(e)) {
                 afectivo = false;
-                System.out.println("[VozGemini] Dialogo afectivo no disponible (" + e.getCause()
-                        + "). Sigo sin el.");
-                return turno(audio, mensaje, instrucciones, voz);
+                System.out.println("[VozGemini] Dialogo afectivo no disponible (" + e.getCause() + "). Sigo sin el.");
+                return abrir(instrucciones, voz, conFunciones);
             }
             throw e;
         }
+        System.out.println("[VozGemini] Conectado en " + (System.currentTimeMillis() - t0) + " ms");
+        return c;
+    }
 
-        if (audio != null) {
-            // 2a) El jugador habla: "empiezo a hablar", trozos de audio, "terminé"
-            enviar(ws, new JSONObject().put("activityStart", new JSONObject()));
-            int paso = 32000; // 1 segundo por mensaje
-            for (int i = 0; i < audio.length; i += paso) {
-                byte[] trozo = Arrays.copyOfRange(audio, i, Math.min(i + paso, audio.length));
-                enviar(ws, new JSONObject().put("audio", new JSONObject()
-                        .put("data", Base64.getEncoder().encodeToString(trozo))
-                        .put("mimeType", "audio/pcm;rate=16000")));
-            }
-            enviar(ws, new JSONObject().put("activityEnd", new JSONObject()));
-        } else {
-            // 2b) El NPC habla primero: le mandamos un texto con lo que debe decir
-            JSONObject turnoTexto = new JSONObject()
-                    .put("role", "user")
-                    .put("parts", new JSONArray().put(new JSONObject().put("text", mensaje)));
-            ws.sendText(new JSONObject().put("clientContent", new JSONObject()
-                    .put("turns", new JSONArray().put(turnoTexto))
-                    .put("turnComplete", true)).toString(), true).join();
+    private static boolean esErrorDeCuentaOKey(Throwable e) {
+        String t = traducirError(e);
+        return t.contains("cuota") || t.contains("API key") || t.contains("internet");
+    }
+
+    private static void enviarTexto(WebSocket ws, JSONObject msg) {
+        synchronized (GeminiLive.class) {
+            ws.sendText(msg.toString(), true).join();
         }
+    }
 
-        // 3) Esperar la respuesta completa
+    private static void enviarAudio(WebSocket ws, byte[] trozo) {
+        enviarTexto(ws, new JSONObject().put("realtimeInput", new JSONObject().put("audio", new JSONObject()
+                .put("data", Base64.getEncoder().encodeToString(trozo))
+                .put("mimeType", "audio/pcm;rate=16000"))));
+    }
+
+    // El jugador habla: mientras graba, conectamos; luego mandamos el audio a medida que llega
+    private static String turnoDeVoz(String instrucciones, String voz) throws Exception {
+        if (Config.apiKey() == null) return "(Pega tu API key en Zomboid/VozGemini/config.properties)";
+        Conexion c = abrir(instrucciones, voz, true);
+        enviarTexto(c.ws, new JSONObject().put("realtimeInput",
+                new JSONObject().put("activityStart", new JSONObject())));
+
+        // Mandamos lo que ya se grabó y lo que siga llegando, hasta que sueltes la tecla
+        while (true) {
+            byte[] trozo = audioPendiente.poll();
+            if (trozo != null) { enviarAudio(c.ws, trozo); continue; }
+            if (soltoTecla) break;
+            Thread.sleep(20);
+        }
+        byte[] resto;
+        while ((resto = audioPendiente.poll()) != null) enviarAudio(c.ws, resto);
+
+        if (cancelado) {
+            c.ws.sendClose(WebSocket.NORMAL_CLOSURE, "cancelado");
+            return null;
+        }
+        enviarTexto(c.ws, new JSONObject().put("realtimeInput",
+                new JSONObject().put("activityEnd", new JSONObject())));
+        c.oyente.finDelJugadorMs = System.currentTimeMillis();
+        return esperarRespuesta(c);
+    }
+
+    private static String turnoDeTexto(String mensaje, String instrucciones, String voz) throws Exception {
+        if (Config.apiKey() == null) return "(Pega tu API key en Zomboid/VozGemini/config.properties)";
+        Conexion c = abrir(instrucciones, voz, false);
+        JSONObject turnoTexto = new JSONObject()
+                .put("role", "user")
+                .put("parts", new JSONArray().put(new JSONObject().put("text", mensaje)));
+        enviarTexto(c.ws, new JSONObject().put("clientContent", new JSONObject()
+                .put("turns", new JSONArray().put(turnoTexto))
+                .put("turnComplete", true)));
+        c.oyente.finDelJugadorMs = System.currentTimeMillis();
+        return esperarRespuesta(c);
+    }
+
+    private static String esperarRespuesta(Conexion c) throws Exception {
         String texto;
         try {
-            texto = oyente.turnoCompleto.get(30, TimeUnit.SECONDS);
+            texto = c.oyente.turnoCompleto.get(30, TimeUnit.SECONDS);
         } catch (TimeoutException e) {
             // Gemini no alcanzó a hablar: mostramos al menos lo que decidió A-Life
             if (ultimaLineaJuego == null || ultimaLineaJuego.isEmpty()) throw e;
             System.out.println("[VozGemini] Gemini no respondio a tiempo, uso la frase de A-Life");
             texto = ultimaLineaJuego;
         }
-        ws.sendClose(WebSocket.NORMAL_CLOSURE, "fin").join();
-        loQueDijo = oyente.transcripcionEntrada.toString().trim();
+        c.ws.sendClose(WebSocket.NORMAL_CLOSURE, "fin");
+        loQueDijo = c.oyente.transcripcionEntrada.toString().trim();
         return texto;
     }
 
-    private static void enviar(WebSocket ws, JSONObject realtimeInput) {
-        ws.sendText(new JSONObject().put("realtimeInput", realtimeInput).toString(), true).join();
-    }
+    // ===== Recibe y procesa lo que manda Gemini =====
 
-    // Recibe y procesa lo que manda Gemini
     private static class Oyente implements WebSocket.Listener {
         final CompletableFuture<Void> setupListo = new CompletableFuture<>();
         final CompletableFuture<String> turnoCompleto = new CompletableFuture<>();
@@ -255,6 +375,7 @@ public class GeminiLive {
         private final StringBuilder textoParcial = new StringBuilder();
         private final ByteArrayOutputStream binarioParcial = new ByteArrayOutputStream();
         private final Reproductor reproductor = new Reproductor();
+        volatile long finDelJugadorMs = 0; // para medir cuánto tarda en empezar a hablar
 
         // Para no cortar la conversación cuando Gemini termina su turno solo para llamar a la función
         private boolean usoFuncion = false;
@@ -264,7 +385,7 @@ public class GeminiLive {
         public CompletionStage<?> onText(WebSocket ws, CharSequence data, boolean last) {
             textoParcial.append(data);
             if (last) {
-                procesar(textoParcial.toString());
+                procesar(ws, textoParcial.toString());
                 textoParcial.setLength(0);
             }
             ws.request(1);
@@ -277,7 +398,7 @@ public class GeminiLive {
             data.get(b);
             binarioParcial.write(b, 0, b.length);
             if (last) {
-                procesar(binarioParcial.toString(StandardCharsets.UTF_8));
+                procesar(ws, binarioParcial.toString(StandardCharsets.UTF_8));
                 binarioParcial.reset();
             }
             ws.request(1);
@@ -302,7 +423,7 @@ public class GeminiLive {
             reproductor.cerrar();
         }
 
-        private void procesar(String json) {
+        private void procesar(WebSocket ws, String json) {
             JSONObject msg = new JSONObject(json);
 
             if (msg.has("setupComplete")) {
@@ -312,15 +433,27 @@ public class GeminiLive {
                 return;
             }
 
-            // Gemini pide ejecutar la función del juego: la dejamos en la cola para Lua
+            // Gemini pide ejecutar funciones
             JSONObject llamada = msg.optJSONObject("toolCall");
             if (llamada != null) {
                 JSONArray funciones = llamada.optJSONArray("functionCalls");
                 if (funciones != null) {
-                    for (int i = 0; i < funciones.length(); i++) acciones.add(funciones.getJSONObject(i));
+                    for (int i = 0; i < funciones.length(); i++) {
+                        JSONObject f = funciones.getJSONObject(i);
+                        if ("recordar".equals(f.optString("name"))) {
+                            // La memoria la contestamos al tiro, sin esperar al juego
+                            JSONObject args = f.optJSONObject("args");
+                            String hecho = args == null ? "" : args.optString("hecho", "").trim();
+                            if (!hecho.isEmpty()) hechos.add(hecho);
+                            System.out.println("[VozGemini] Recordara: " + hecho);
+                            responderFuncion(f, new JSONObject().put("resultado", "guardado"));
+                        } else {
+                            acciones.add(f); // decir_en_el_juego: la ejecuta Lua
+                            usoFuncion = true;
+                            hablo = false; // la respuesta de verdad viene DESPUÉS de la función
+                        }
+                    }
                 }
-                usoFuncion = true;
-                hablo = false; // la respuesta de verdad viene DESPUÉS de la función
                 return;
             }
 
@@ -339,6 +472,10 @@ public class GeminiLive {
                     for (int i = 0; i < partes.length(); i++) {
                         JSONObject inline = partes.getJSONObject(i).optJSONObject("inlineData");
                         if (inline != null) {
+                            if (!hablo && finDelJugadorMs > 0) {
+                                System.out.println("[VozGemini] Empezo a hablar " +
+                                        (System.currentTimeMillis() - finDelJugadorMs) + " ms despues de soltar la tecla");
+                            }
                             reproductor.reproducir(Base64.getDecoder().decode(inline.getString("data")));
                             hablo = true;
                         }

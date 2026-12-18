@@ -10,14 +10,18 @@ public class Reproductor {
     // Posición del NPC que habla: la actualiza Lua en cada tick
     private static volatile float volumen = 1f;   // 0 = no se oye, 1 = al lado
     private static volatile float paneo = 0f;     // -1 = izquierda, 0 = centro, 1 = derecha
+    private static volatile float tapado = 0f;    // 0 = directo, 1 = detrás de paredes (sin agudos)
     private static volatile boolean sonando = false;
 
     private SourceDataLine linea;
     private float izqAnterior = 1f, derAnterior = 1f;
+    private float filtrado = 0f;        // memoria del filtro que apaga los agudos
+    private float tapadoAnterior = 0f;
 
-    public static void posicion(float vol, float pan) {
+    public static void posicion(float vol, float pan, float tap) {
         volumen = Math.max(0f, Math.min(1f, vol));
         paneo = Math.max(-1f, Math.min(1f, pan));
+        tapado = Math.max(0f, Math.min(1f, tap));
     }
 
     public static boolean estaSonando() {
@@ -57,6 +61,7 @@ public class Reproductor {
         for (int inicio = 0; inicio < muestras; inicio += MUESTRAS_POR_BLOQUE) {
             int n = Math.min(MUESTRAS_POR_BLOQUE, muestras - inicio);
             float[] meta = ganancias();
+            float tapadoMeta = tapado;
             byte[] salida = new byte[n * 4];
             for (int i = 0; i < n; i++) {
                 // Rampa suave entre el volumen anterior y el nuevo (evita "clics")
@@ -65,7 +70,11 @@ public class Reproductor {
                 float gd = derAnterior + (meta[1] - derAnterior) * t;
 
                 int p = (inicio + i) * 2;
-                short s = (short) ((pcm[p] & 0xff) | (pcm[p + 1] << 8));
+                float s = (short) ((pcm[p] & 0xff) | (pcm[p + 1] << 8));
+                // Filtro "detrás del muro": promedia con lo anterior y se pierden los agudos (~600 Hz)
+                filtrado += 0.15f * (s - filtrado);
+                float tp = tapadoAnterior + (tapadoMeta - tapadoAnterior) * t;
+                s = s * (1 - tp) + filtrado * tp;
                 short izq = limitar(s * gi);
                 short der = limitar(s * gd);
 
@@ -77,6 +86,7 @@ public class Reproductor {
             }
             izqAnterior = meta[0];
             derAnterior = meta[1];
+            tapadoAnterior = tapadoMeta;
             linea.write(salida, 0, salida.length);
         }
     }

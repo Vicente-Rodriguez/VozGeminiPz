@@ -1,50 +1,28 @@
 package cl.vicrdriguez.vozgemini;
 
-
-//
 import se.krka.kahlua.integration.annotations.LuaMethod;
 
-import java.io.File;
-
-
+// Funciones que ZombieBuddy publica para que Lua las llame (con el nombre de @LuaMethod)
 public class VozGeminiLua {
-    //Este metodo le dice a ZombieBuddy que publique  la funciuon para que lua pueda llamarlo con el nombre VozGemini_responder
 
-    @LuaMethod(name = "VozGemini_responder", global = true)
-
-    //Este metodo le dice a ZombieBuddy que publique  la funciuon para que lua pueda llamarlo con el nombre VozGemini_responder
-    public static String responder(String nombre) {
-        System.out.print("[Voz Gemini] lua me llamo con:" + nombre);
-        return "hola" + nombre + ", te habla java";
-    }
-
-    @LuaMethod(name = "VozGemini_empezarGrabacion", global = true)
-    public static boolean empezarGrabacion() {
-        boolean ok = Grabadora.empezar();
-        System.out.print("[VozGemini] Grabacion iniciada: " + ok);
+    // Apretar K: graba y conecta con Gemini al mismo tiempo
+    @LuaMethod(name = "VozGemini_empezarConversacion", global = true)
+    public static boolean empezarConversacion(String instrucciones, String voz) {
+        boolean ok = GeminiLive.empezarConversacion(instrucciones, voz);
+        System.out.println("[VozGemini] Grabacion iniciada: " + ok);
         return ok;
     }
 
-
-    @LuaMethod(name = "VozGemini_terminarGrabacion", global = true)
-    public static String terminarGrabacion() {
-        byte[] audio = Grabadora.detener();
-        double segundos = audio.length / 32000.0; // 16000 muestras x 2 bytes por segundo
-        try {
-            File archivo = new File(System.getProperty("user.home"), "Zomboid/VozGemini/prueba.wav");
-            Grabadora.guardarWav(audio, archivo);
-            System.out.println("[VozGemini] Audio guardado en " + archivo);
-        } catch (Exception e) {
-            return "Error guardando audio: " + e.getMessage();
-        }
-        return String.format("Grabe %.1f segundos", segundos);
+    // Soltar K: false si fue muy corto
+    @LuaMethod(name = "VozGemini_terminarConversacion", global = true)
+    public static boolean terminarConversacion() {
+        return GeminiLive.terminarConversacion();
     }
 
-    @LuaMethod(name = "VozGemini_enviarAGemini", global = true)
-    public static boolean enviarAGemini(String instrucciones, String voz) {
-        byte[] audio = Grabadora.detener();
-        if (audio.length < 16000) return false; // menos de medio segundo
-        return GeminiLive.conversar(audio, instrucciones, voz);
+    // El NPC habla primero (con un texto que le dice la intención)
+    @LuaMethod(name = "VozGemini_hablarPorSuCuenta", global = true)
+    public static boolean hablarPorSuCuenta(String instrucciones, String voz, String mensaje) {
+        return GeminiLive.conversarTexto(mensaje, instrucciones, voz);
     }
 
     @LuaMethod(name = "VozGemini_obtenerRespuesta", global = true)
@@ -57,9 +35,14 @@ public class VozGeminiLua {
         return GeminiLive.tomarLoQueDijo();
     }
 
+    @LuaMethod(name = "VozGemini_tomarHecho", global = true)
+    public static String tomarHecho() {
+        return GeminiLive.tomarHecho();
+    }
+
     @LuaMethod(name = "VozGemini_posicion", global = true)
-    public static void posicion(double volumen, double paneo) {
-        Reproductor.posicion((float) volumen, (float) paneo);
+    public static void posicion(double volumen, double paneo, double tapado) {
+        Reproductor.posicion((float) volumen, (float) paneo, (float) tapado);
     }
 
     @LuaMethod(name = "VozGemini_estaHablando", global = true)
@@ -72,14 +55,6 @@ public class VozGeminiLua {
         return GeminiLive.siguienteAccion();
     }
 
-    @LuaMethod(name = "VozGemini_responderAccion", global = true)
-    public static void responderAccion(String resultado, String linea) {
-        GeminiLive.responderAccion(resultado, linea);
-    }
-    @LuaMethod(name = "VozGemini_hablarPorSuCuenta", global = true)
-    public static boolean hablarPorSuCuenta(String instrucciones, String voz, String mensaje) {
-        return GeminiLive.conversarTexto(mensaje, instrucciones, voz);
-    }
     @LuaMethod(name = "VozGemini_accionTono", global = true)
     public static String accionTono() {
         return GeminiLive.accionTono();
@@ -88,5 +63,10 @@ public class VozGeminiLua {
     @LuaMethod(name = "VozGemini_accionOpcion", global = true)
     public static String accionOpcion() {
         return GeminiLive.accionOpcion();
+    }
+
+    @LuaMethod(name = "VozGemini_responderAccion", global = true)
+    public static void responderAccion(String resultado, String linea) {
+        GeminiLive.responderAccion(resultado, linea);
     }
 }

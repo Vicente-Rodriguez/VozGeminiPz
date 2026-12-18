@@ -36,8 +36,10 @@ local function seguro(f, ...)
     return nil
 end
 
+-- Las probabilidades se multiplican por la opción "Ganas de hablar" (100 = normal)
 local function tirar(porcentaje)
-    return ZombRand(100) < porcentaje
+    local ganas = VozGeminiOpciones and VozGeminiOpciones.valor("GanasDeHablar") or 100
+    return ZombRand(100) < porcentaje * (tonumber(ganas) or 100) / 100
 end
 
 local function esNPC(cuerpo)
@@ -198,7 +200,7 @@ function R.revisar(player, puede, sesionUid)
 
                 -- 4) Estás sangrando o muy herido
                 if herido and not ocupado and c.d <= A.heridoRadio and opinion > -10
-                        and ahora - (e.heridoMs or 0) > A.heridoCadaMs then
+                        and ahora - (e.heridoMs or 0) > A.heridoCadaMs and tirar(100) then
                     e.heridoMs = ahora
                     proponer(4, npc, "jugador herido",
                         "Esta persona está sangrando o muy herida. Coméntaselo en UNA frase con tu carácter:"
@@ -219,7 +221,7 @@ function R.revisar(player, puede, sesionUid)
                     end
                 end
 
-                -- 6) Llevan rato cerca en silencio: saca tema
+                -- 6) Llevan rato cerca en silencio: saca tema (con "ganas de hablar" en 0, nunca)
                 if not ocupado and opinion > -20 and e.cercaDesdeMs and ahora - e.cercaDesdeMs >= A.silencioMs
                         and ahora - (e.charlaMs or -A.charlaCadaMs) >= A.charlaCadaMs then
                     if tirar(A.charlaProb) then

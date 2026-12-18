@@ -98,6 +98,17 @@ function A.ejecutar(npc, player, frase, opcion, tono)
         return true
     end
 
+    -- Recuperando el aliento después de pelear: A-Life lo marca "ocupado", pero por voz sí puede
+    -- hablar (jadeando). Pelear o huir siguen cortando la conversación.
+    local busyOriginal = talk.busy
+    talk.busy = function(record, now)
+        if type(record) == "table" and record.intent == "recover_endurance"
+                and not (type(talk.inFight) == "function" and talk.inFight(record, now)) then
+            return false
+        end
+        return busyOriginal(record, now)
+    end
+
     local ok, a, motivo
     if elegida then
         -- Igual que hacer clic en esa opción del menú
@@ -107,6 +118,7 @@ function A.ejecutar(npc, player, frase, opcion, tono)
         ok, a, motivo = pcall(talk.onPlayerText, player, frase, false)
     end
     speech.say = sayOriginal
+    talk.busy = busyOriginal
 
     if not ok then
         print("[VozGemini] Error en A-Life: " .. tostring(a))

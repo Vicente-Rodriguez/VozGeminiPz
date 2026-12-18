@@ -11,6 +11,33 @@ local function volumenDelJuego()
     return 1
 end
 
+-- Cuántas paredes (o puertas y ventanas cerradas) hay entre el jugador y el NPC
+-- Recorremos la línea entre los dos, casilla por casilla
+local cache = { ms = 0, paredes = 0, shell = nil }
+function S.paredesEntre(shell, player)
+    local ahora = getTimestampMs()
+    if cache.shell == shell and ahora - cache.ms < 250 then return cache.paredes end
+    local paredes = 0
+    pcall(function()
+        local cell = getCell()
+        local z = math.floor(player:getZ())
+        local x0, y0 = player:getX(), player:getY()
+        local x1, y1 = shell:getX(), shell:getY()
+        local pasos = math.ceil(math.max(math.abs(x1 - x0), math.abs(y1 - y0)) * 2)
+        local anterior = cell:getGridSquare(math.floor(x0), math.floor(y0), z)
+        for i = 1, pasos do
+            local t = i / pasos
+            local sq = cell:getGridSquare(math.floor(x0 + (x1 - x0) * t), math.floor(y0 + (y1 - y0) * t), z)
+            if sq and anterior and sq ~= anterior then
+                if anterior:isBlockedTo(sq) then paredes = paredes + 1 end
+                anterior = sq
+            end
+        end
+    end)
+    cache.ms, cache.paredes, cache.shell = ahora, paredes, shell
+    return paredes
+end
+
 function S.calcular(shell, player)
     local dx = shell:getX() - player:getX()
     local dy = shell:getY() - player:getY()
@@ -27,20 +54,26 @@ function S.calcular(shell, player)
         vol = (1 - t) * (1 - t)
     end
 
-    -- En otro piso se escucha apagado
-    if math.floor(shell:getZ()) ~= math.floor(player:getZ()) then vol = vol * 0.5 end
-    vol = vol * volumenDelJuego()
+    -- Tapado: 0 = directo, 1 = detrás de varias paredes (se oye bajo y sin agudos)
+    local tapado = 0
+    if math.floor(shell:getZ()) ~= math.floor(player:getZ()) then
+        tapado = 0.7 -- otro piso
+    else
+        local paredes = S.paredesEntre(shell, player)
+        if paredes > 0 then tapado = math.min(1, 0.6 + 0.2 * (paredes - 1)) end
+    end
+    vol = vol * (1 - 0.45 * tapado) * volumenDelJuego()
 
     -- Dirección: en la vista isométrica, "derecha en pantalla" es x - y
     local pan = (dx - dy) / 8
     if pan > 0.8 then pan = 0.8 elseif pan < -0.8 then pan = -0.8 end
 
-    return vol, pan
+    return vol, pan, tapado
 end
 
 function S.actualizar(shell)
     local player = getPlayer()
     if not shell or not player then return end
-    local ok, vol, pan = pcall(S.calcular, shell, player)
-    if ok then VozGemini_posicion(vol, pan) end
+    local ok, vol, pan, tapado = pcall(S.calcular, shell, player)
+    if ok then VozGemini_posicion(vol, pan, tapado) end
 end
