@@ -1,6 +1,9 @@
-# Voz Gemini: conversa por voz con los NPCs de Project Zomboid
+# Project A-Life - Gemini Voice (Addon)
 
-Mod para **Project Zomboid (Build 42)** que reemplaza el chat de texto de **Project A-Life** por **conversaciones de voz**. Mantienes una tecla, le hablas al NPC por tu micrófono y te responde con una voz propia, en español, según su personalidad, su facción, lo que piensa de ti y lo que está pasando a su alrededor.
+Addon no oficial para **Project A-Life**: conversa por voz con los NPC a través de un agente de IA (Google Gemini).
+
+
+Mod para **Project Zomboid (Build 42)** que reemplaza el chat de texto de **Project A-Life** por **conversaciones de voz**, en **español o inglés**. Mantienes una tecla, le hablas al NPC por tu micrófono y te responde con una voz propia, en español, según su personalidad, su facción, lo que piensa de ti y lo que está pasando a su alrededor.
 
 <!-- DEMO: graba un clip corto (OBS o la barra de juegos de Windows, Win+G), conviértelo a GIF o súbelo a YouTube y reemplaza esta línea, por ejemplo:
 ![Demo](docs/demo.gif)
@@ -44,6 +47,8 @@ Mod para **Project Zomboid (Build 42)** que reemplaza el chat de texto de **Proj
 **Mundo**
 - **Sonido 3D:** la voz baja con la distancia, se ubica a la izquierda o la derecha y suena apagada detrás de paredes.
 - **Valor ante las hordas:** un NPC solo contra muchos zombies retrocede; en grupo les hace frente.
+
+**Idioma:** los NPC y los textos del mod siguen el idioma del juego (español si el juego está en español, inglés en cualquier otro caso), o el que elijas en las opciones de sandbox.
 
 Todo se puede ajustar o apagar desde las **opciones de sandbox** al crear la partida.
 
@@ -98,7 +103,9 @@ VozGeminiPz/
 ├── src/main/java/cl/vicrdriguez/vozgemini/
 │   ├── Main.java                 # Punto de entrada (lo ejecuta ZombieBuddy al cargar)
 │   ├── VozGeminiLua.java         # Funciones globales expuestas a Lua
-│   ├── Grabadora.java            # Micrófono en trozos de 100 ms
+│   ├── Grabadora.java            # Micrófono en trozos de 100 ms (solo con la tecla apretada)
+│   ├── TeclaHablar.java          # Verifica en Java que la tecla de hablar está apretada
+│   ├── Log.java                  # Escribe en el log tapando cualquier API key
 │   ├── GeminiLive.java           # WebSocket con Gemini: audio en vivo, funciones, errores
 │   ├── Reproductor.java          # Voz en estéreo con volumen, paneo y efecto de pared
 │   └── Config.java               # Guarda, lee y prueba la API key
@@ -127,6 +134,7 @@ VozGeminiPz/
 │           │   └── VozGeminiValor.lua          # Retirarse o pelear según la horda
 │           └── shared/
 │               ├── VozGeminiOpciones.lua       # Lee las opciones de sandbox
+│               ├── VozGeminiTexto.lua          # Textos de pantalla en español e inglés
 │               └── Translate/                  # Textos del menú (ES y EN)
 ├── workshop/                     # Imagen y descripción para el Steam Workshop
 └── build.gradle                  # Compila, instala (instalarMod) y prepara el Workshop (prepararWorkshop)
@@ -136,9 +144,9 @@ VozGeminiPz/
 
 **Requisitos:** Project Zomboid **Build 42** (42.21 o superior), un micrófono y una cuenta de Google para la API key (gratis, con límites de uso).
 
-1. Suscríbete a **Voz Gemini** en el Steam Workshop. Steam te pide suscribirte también a [ZombieBuddy](https://steamcommunity.com/sharedfiles/filedetails/?id=3619862853) y [Project A-Life](https://steamcommunity.com/sharedfiles/filedetails/?id=3803984183).
+1. Suscríbete a **Project A-Life - Gemini Voice** en el Steam Workshop. Steam te pide suscribirte también a [ZombieBuddy](https://steamcommunity.com/sharedfiles/filedetails/?id=3619862853) y [Project A-Life](https://steamcommunity.com/sharedfiles/filedetails/?id=3803984183).
 2. Instala ZombieBuddy con su instalador, **una sola vez** (es lo que permite los mods Java). En Windows es un instalador de un clic; las instrucciones están en su página.
-3. Activa **ZombieBuddy**, **Project A-Life** y **Voz Gemini** en el menú de Mods. Al iniciar, ZombieBuddy pregunta si apruebas Voz Gemini: acepta.
+3. Activa **ZombieBuddy**, **Project A-Life** y **Gemini Voice** en el menú de Mods. Al iniciar, ZombieBuddy pregunta si apruebas el addon: acepta.
 4. Entra a una partida. Aparece una ventana para pegar tu **API key de Gemini**, con un botón que abre Google AI Studio para crearla. Pégala, presiona **Guardar y probar**, y listo.
 5. Acércate a un NPC, **mantén K**, habla y suelta.
 
@@ -150,6 +158,7 @@ La key se guarda en `%USERPROFILE%\Zomboid\VozGemini\config.properties`: fuera d
 
 | Opción | Qué hace |
 |---|---|
+| Idioma de los NPC | Automático (idioma del juego), Español o English |
 | Los NPC te hablan por su cuenta | Saludos, advertencias, avisos de zombies y charla sin apretar K |
 | Ganas de hablar (%) | Qué tan seguido reaccionan solos (0 = solo urgencias) |
 | Charlas entre NPC con voz | Voz para las conversaciones entre NPCs cerca tuyo (usa más cuota) |
@@ -159,7 +168,7 @@ La key se guarda en `%USERPROFILE%\Zomboid\VozGemini\config.properties`: fuera d
 | Zombies que aguanta cada luchador | Cuántos zombies por NPC antes de retirarse |
 | Modo depuración | Escribe en el log las instrucciones completas que recibe Gemini |
 
-La tecla para hablar se cambia en **Opciones > Teclas > Voz Gemini**.
+La tecla para hablar se cambia en **Opciones > Teclas > Gemini Voice**.
 
 ## Compilar (desarrollo)
 
@@ -204,12 +213,22 @@ Después de la primera subida, `workshop.txt` guarda el id del ítem; la tarea n
 - [x] Opciones del mod dentro del juego
 - [ ] Multijugador
 - [x] Configuración de la API key dentro del juego
+- [x] Español e inglés
 - [ ] Publicación en Steam Workshop
+
+## Seguridad y privacidad
+
+Resumen (detalles en [SECURITY.md](SECURITY.md)):
+
+- **El micrófono solo graba mientras mantienes la tecla de hablar.** Lo verifica Java con el teclado del juego: ningún script puede encenderlo por su cuenta.
+- **Solo se conecta a Google Gemini**, siempre cifrado. Nada va al autor ni a terceros.
+- **Solo toca un archivo:** `Zomboid/VozGemini/config.properties`.
+- **La API key no aparece en los logs** (se tapa sola) y viaja en un encabezado cifrado.
+- Con la cuota gratis, Google puede usar lo que envías para mejorar sus productos: **no digas datos personales al micrófono**. Para usar la API de Gemini hay que tener 18 años o más.
 
 ## Notas
 
-- Cada jugador usa **su propia API key** y su propia cuota de Gemini. Si se acaba, el juego te lo avisa en el globo de diálogo.
-- Los mods Java tienen acceso completo al computador; por eso el código es abierto, para que puedas revisarlo.
+- Cada jugador usa **su propia API key** y su propia cuota de Gemini. Si se acaba, el juego te lo avisa.
 - Pensado para partidas de un jugador.
 
 ## Créditos

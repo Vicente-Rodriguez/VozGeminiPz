@@ -7,6 +7,11 @@ local I = VozGeminiIndicador
 
 local Panel = ISUIElement:derive("VozGeminiIndicadorPanel")
 
+local function T(clave, ...)
+    if VozGeminiTexto then return VozGeminiTexto.t(clave, ...) end
+    return clave
+end
+
 local ANCHO, ALTO = 460, 30
 
 function Panel:new()
@@ -30,10 +35,10 @@ function Panel:render()
     local r, g, b, texto
     if I.modo == "grabando" then
         r, g, b = 0.9, 0.15, 0.15
-        texto = "Grabando: le hablas a " .. tostring(I.nombre or "alguien") .. "  (suelta " .. I.tecla .. ")"
+        texto = T("grabando", tostring(I.nombre or T("alguien")), I.tecla)
     else
         r, g, b = 0.95, 0.75, 0.2
-        texto = tostring(I.nombre or "El NPC") .. " está pensando..."
+        texto = T("pensando", tostring(I.nombre or T("el_npc")))
     end
     self:drawRect(0, 0, ANCHO, ALTO, 0.6, 0, 0, 0)
     self:drawRectBorder(0, 0, ANCHO, ALTO, 0.8, r, g, b)

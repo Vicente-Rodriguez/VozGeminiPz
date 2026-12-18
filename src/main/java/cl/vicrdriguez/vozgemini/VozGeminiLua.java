@@ -19,6 +19,31 @@ public class VozGeminiLua {
         return ok;
     }
 
+    private static final String URL_KEY = "https://aistudio.google.com/api-keys";
+
+    // Abre la página para crear la key en el navegador normal del jugador (solo páginas de Google AI Studio)
+    @LuaMethod(name = "VozGemini_abrirNavegador", global = true)
+    public static boolean abrirNavegador(String url) {
+        // Solo esta dirección exacta: ningún script puede usar esta función para abrir otra página
+        if (!URL_KEY.equals(url)) return false;
+        try {
+            String so = System.getProperty("os.name", "").toLowerCase();
+            if (so.contains("win")) new ProcessBuilder("rundll32", "url.dll,FileProtocolHandler", url).start();
+            else if (so.contains("mac")) new ProcessBuilder("open", url).start();
+            else new ProcessBuilder("xdg-open", url).start();
+            return true;
+        } catch (Exception e) {
+            Log.p("No se pudo abrir el navegador: " + e);
+            return false;
+        }
+    }
+
+    // La key actual, tapada ("AIza...1a2B"), para que el jugador vea cuál está usando
+    @LuaMethod(name = "VozGemini_keyEnmascarada", global = true)
+    public static String keyEnmascarada() {
+        return Config.keyEnmascarada();
+    }
+
     // "", probando, ok, invalida, cuota, sin_internet
     @LuaMethod(name = "VozGemini_estadoApiKey", global = true)
     public static String estadoApiKey() {
@@ -29,7 +54,7 @@ public class VozGeminiLua {
     @LuaMethod(name = "VozGemini_empezarConversacion", global = true)
     public static boolean empezarConversacion(String instrucciones, String voz) {
         boolean ok = GeminiLive.empezarConversacion(instrucciones, voz);
-        System.out.println("[VozGemini] Grabacion iniciada: " + ok);
+        Log.p("Grabacion iniciada: " + ok);
         return ok;
     }
 

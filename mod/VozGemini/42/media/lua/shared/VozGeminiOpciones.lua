@@ -2,6 +2,7 @@
 VozGeminiOpciones = {}
 
 local POR_DEFECTO = {
+    Idioma = 1, -- 1 = automático (idioma del juego), 2 = español, 3 = inglés
     Iniciativa = true,
     GanasDeHablar = 100,
     CharlasEntreNPCs = true,

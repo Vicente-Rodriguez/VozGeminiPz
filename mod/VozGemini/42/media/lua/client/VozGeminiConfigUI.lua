@@ -4,28 +4,48 @@ require "ISUI/ISPanel"
 require "ISUI/ISButton"
 require "ISUI/ISLabel"
 require "ISUI/ISTextEntryBox"
+require "ISUI/ISModalDialog"
 
 VozGeminiConfigUI = ISPanel:derive("VozGeminiConfigUI")
 local UI = VozGeminiConfigUI
 
-local URL_KEY = "https://aistudio.google.com/apikey"
-local ANCHO, ALTO = 560, 300
+local URL_KEY = "https://aistudio.google.com/api-keys"
+local ANCHO, ALTO = 560, 340
 local FUENTE = UIFont.Small
 
+local function T(clave, ...)
+    if VozGeminiTexto then return VozGeminiTexto.t(clave, ...) end
+    return clave
+end
+
+-- Resultado de la prueba de la key: texto y color
 local ESTADOS = {
-    probando     = { "Probando la key...", 0.95, 0.85, 0.3 },
-    ok           = { "Funciona. Ya puedes hablar con los NPC (mantén la tecla de hablar).", 0.4, 0.95, 0.4 },
-    invalida     = { "Esa key no funciona. Revisa que la hayas copiado completa.", 0.95, 0.35, 0.35 },
-    cuota        = { "La key es válida, pero su cuota está al límite por ahora.", 0.95, 0.75, 0.3 },
-    sin_internet = { "No se pudo conectar con Google. Revisa tu internet.", 0.95, 0.5, 0.3 },
+    probando     = { "cfg_probando", 0.95, 0.85, 0.3 },
+    ok           = { "cfg_ok", 0.4, 0.95, 0.4 },
+    invalida     = { "cfg_invalida", 0.95, 0.35, 0.35 },
+    cuota        = { "cfg_cuota", 0.95, 0.75, 0.3 },
+    sin_internet = { "cfg_sin_internet", 0.95, 0.5, 0.3 },
 }
 
+-- Abre la página en el navegador normal (por Java); si no se puede, prueba con lo del juego
 local function abrirPagina()
+    if VozGemini_abrirNavegador and VozGemini_abrirNavegador(URL_KEY) then return true end
+    local ok = pcall(openUrl, URL_KEY)
+    if ok then return true end
     if isSteamOverlayEnabled and isSteamOverlayEnabled() then
-        activateSteamOverlayToWebPage(URL_KEY)
-    else
-        openUrl(URL_KEY)
+        return pcall(activateSteamOverlayToWebPage, URL_KEY)
     end
+    return false
+end
+
+-- Limpia lo pegado: sin espacios ni saltos de línea
+local function limpiar(texto)
+    return (string.gsub(tostring(texto or ""), "%s+", ""))
+end
+
+-- ¿Tiene forma de API key de Google? (letras, números, - y _; las de Gemini empiezan con AIza)
+local function pareceKey(key)
+    return #key >= 30 and string.match(key, "^[%w_%-]+$") ~= nil
 end
 
 function UI:new()
@@ -35,6 +55,7 @@ function UI:new()
     o.backgroundColor = { r = 0.08, g = 0.08, b = 0.08, a = 0.95 }
     o.borderColor = { r = 0.9, g = 0.75, b = 0.3, a = 0.8 }
     o.moveWithMouse = true
+    o.mensajeFijo = true -- al abrir no mostramos el resultado de pruebas anteriores
     return o
 end
 
@@ -51,19 +72,23 @@ function UI:createChildren()
         return l
     end
 
-    texto("Voz Gemini: conecta tu API key", 1, 0.85, 0.4, UIFont.Medium)
+    texto(T("cfg_titulo"), 1, 0.85, 0.4, UIFont.Medium)
     y = y + 8
-    texto("Para que los NPC hablen necesitas una API key de Gemini (gratis, con límites de uso).")
-    texto("1. Presiona \"Conseguir key\": se abre Google AI Studio. Entra con tu cuenta de Google.")
-    texto("2. Presiona \"Create API key\" y copia la key.")
-    texto("3. Pégala aquí abajo con Ctrl+V y presiona \"Guardar y probar\".")
+    texto(T("cfg_intro"))
+    texto(T("cfg_paso1"))
+    texto(T("cfg_paso2"))
+    texto(T("cfg_paso3"))
     y = y + 6
 
-    self.entrada = ISTextEntryBox:new("", m, y, ANCHO - 2 * m, 26)
+    -- La key se ve mientras la pegas (oculta confundía: parecía que no se pegaba)
+    self.entrada = ISTextEntryBox:new("", m, y, ANCHO - 2 * m - 90, 26)
     self.entrada:initialise()
     self.entrada:instantiate()
-    self.entrada:setMasked(true)
     self:addChild(self.entrada)
+    local pegar = ISButton:new(ANCHO - m - 80, y, 80, 26, T("cfg_pegar"), self, UI.onPegar)
+    pegar:initialise()
+    pegar:instantiate()
+    self:addChild(pegar)
     y = y + 26 + 12
 
     local ancho = (ANCHO - 2 * m - 20) / 3
@@ -74,29 +99,69 @@ function UI:createChildren()
         self:addChild(b)
         return b
     end
-    boton(m, "Conseguir key", UI.onConseguir)
-    boton(m + ancho + 10, "Guardar y probar", UI.onGuardar)
-    self.botonCerrar = boton(m + 2 * (ancho + 10), "Cerrar", UI.onCerrar)
+    boton(m, T("cfg_conseguir"), UI.onConseguir)
+    boton(m + ancho + 10, T("cfg_guardar"), UI.onGuardar)
+    self.botonCerrar = boton(m + 2 * (ancho + 10), T("cfg_cerrar"), UI.onCerrar)
     y = y + 26 + 14
 
     self.estado = texto("", 1, 1, 1)
-    texto("La key se guarda solo en tu PC (Zomboid/VozGemini/config.properties).", 0.6, 0.6, 0.6)
+    -- Qué key está guardada (tapada): si alguna vez cambia sin que tú la cambies, lo vas a notar
+    self.actual = texto("", 0.75, 0.75, 0.75)
+    texto(T("cfg_privacidad"), 0.6, 0.6, 0.6)
 end
 
+function UI:mensaje(clave, r, g, b)
+    self.mensajeFijo = clave
+    self.estado:setName(T(clave))
+    self.estado:setColor(r or 1, g or 1, b or 1)
+end
+
+-- Antes de salir del juego, avisamos a dónde vamos (como hace Steam con los links externos)
 function UI:onConseguir()
-    pcall(abrirPagina)
+    local ancho, alto = 520, 250
+    local x = (getCore():getScreenWidth() - ancho) / 2
+    local y = (getCore():getScreenHeight() - alto) / 2
+    local aviso = ISModalDialog:new(x, y, ancho, alto, T("cfg_salir", URL_KEY), true, self, UI.onConfirmarSalida)
+    aviso:initialise()
+    aviso:addToUIManager()
+    aviso:setAlwaysOnTop(true)
+    aviso:bringToTop()
+end
+
+function UI:onConfirmarSalida(boton)
+    if not boton or boton.internal ~= "YES" then return end
+    local ok, abrio = pcall(abrirPagina)
+    if not (ok and abrio) then self:mensaje("cfg_navegador", 0.95, 0.75, 0.3) end
+end
+
+-- Pega lo que hay en el portapapeles (por si Ctrl+V no funciona en el cuadro)
+function UI:onPegar()
+    local ok, texto = pcall(function() return Clipboard.getClipboard() end)
+    texto = ok and limpiar(texto) or ""
+    if texto == "" then
+        self:mensaje("cfg_portapapeles", 0.95, 0.75, 0.3)
+        return
+    end
+    self.entrada:setText(texto)
+    self.mensajeFijo = nil
 end
 
 function UI:onGuardar()
-    local key = self.entrada:getText()
-    if not key or key == "" then
-        self.estado:setName("Primero pega la key en el cuadro.")
+    -- getInternalText: el texto real (getText puede devolver otra cosa en cuadros ocultos)
+    local key = limpiar(self.entrada:getInternalText())
+    if key == "" then
+        self:mensaje("cfg_pega", 0.95, 0.75, 0.3)
         return
     end
+    if not pareceKey(key) then
+        self:mensaje("cfg_formato", 0.95, 0.35, 0.35)
+        return
+    end
+    self.mensajeFijo = nil
     if VozGemini_guardarApiKey(key) then
         self.entrada:setText("")
     else
-        self.estado:setName("No se pudo guardar la key en tu PC.")
+        self:mensaje("cfg_no_guardo", 0.95, 0.35, 0.35)
     end
 end
 
@@ -109,9 +174,13 @@ end
 -- Muestra en vivo el resultado de la prueba
 function UI:prerender()
     ISPanel.prerender(self)
+    if self.actual then
+        local k = VozGemini_keyEnmascarada and VozGemini_keyEnmascarada() or ""
+        self.actual:setName(k ~= "" and T("cfg_actual", k) or T("cfg_sin_actual"))
+    end
     local e = ESTADOS[VozGemini_estadoApiKey() or ""]
-    if e and self.estado then
-        self.estado:setName(e[1])
+    if e and self.estado and not self.mensajeFijo then
+        self.estado:setName(T(e[1]))
         self.estado:setColor(e[2], e[3], e[4])
     end
 end

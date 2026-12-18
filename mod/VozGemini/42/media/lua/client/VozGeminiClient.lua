@@ -1,5 +1,5 @@
--- Voz Gemini: habla por voz con los NPCs de Project A-Life
--- La tecla para hablar se cambia en Opciones > Teclas (sección "Voz Gemini"). Por defecto, K.
+-- Project A-Life - Gemini Voice: habla por voz con los NPCs de Project A-Life
+-- La tecla para hablar se cambia en Opciones > Teclas (sección "Gemini Voice"). Por defecto, K.
 local NOMBRE_TECLA = "VozGemini_Hablar"
 local function registrarTecla()
     if type(keyBinding) ~= "table" then return end
@@ -56,7 +56,7 @@ local VOCES_HOMBRE = { "Puck", "Charon", "Fenrir", "Orus" }
 local VOCES_MUJER  = { "Kore", "Aoede", "Leda", "Zephyr" }
 
 -- Reglas comunes (cortas: cada token cuenta para la cuota de la API)
-local REGLAS_BASE = "\n- Español, primera persona, como hablarías en voz alta. Una o dos frases cortas:"
+local REGLAS_BASE = "\n- Primera persona, como hablarías en voz alta. Una o dos frases cortas:"
     .. " sin narrar acciones ni repetir lo que te dijeron."
     .. "\n- Eres una persona real en el apocalipsis, no un asistente: puedes ser seco, dudar o cambiar de tema."
     .. " Tu voz siempre tiene emoción (sigue CÓMO SUENA TU VOZ)."
@@ -137,6 +137,32 @@ end
 
 local function lenguaje()
     return opcion("Groserias", true) and REGLAS_GROSERIAS or REGLAS_SIN_GROSERIAS
+end
+
+-- En qué idioma habla el NPC (va al final de las instrucciones, para que pese más)
+local function idioma()
+    return VozGeminiTexto and VozGeminiTexto.idioma() or "es"
+end
+
+-- Recordatorio corto que va pegado a cada mensaje de iniciativa (esos mensajes están en español)
+local function recordarIdioma(mensaje)
+    if idioma() == "en" then return mensaje .. " (Say it in English.)" end
+    return mensaje
+end
+
+local function ordenDeIdioma()
+    if idioma() == "en" then
+        return "LANGUAGE: these instructions are in Spanish, but you ALWAYS speak natural, casual American English,"
+            .. " like a real survivor. Translate any quoted line, intention or example into English."
+            .. " Never speak Spanish, even if the person or your memories use it."
+    end
+    return "IDIOMA: habla siempre en español, natural y coloquial."
+end
+
+-- Textos de pantalla en el idioma del jugador
+local function T(clave, ...)
+    if VozGeminiTexto then return VozGeminiTexto.t(clave, ...) end
+    return clave
 end
 
 local function agregar(lista, texto)
@@ -263,8 +289,9 @@ local function armarInstrucciones(npc, player, reglas)
     end
     agregar(partes, reglas)
     agregar(partes, lenguaje())
-    -- La dirección de voz va al final: lo último que lee el modelo es lo que más respeta
+    -- La dirección de voz y el idioma van al final: lo último que lee el modelo es lo que más respeta
     if VozGeminiEmocion then agregar(partes, seguro(VozGeminiEmocion.describir, npc, player)) end
+    agregar(partes, ordenDeIdioma())
     local texto = table.concat(partes, "\n\n")
     -- En el log solo el tamaño; el texto completo solo en modo depuración (opciones de sandbox)
     print("[VozGemini] Instrucciones para " .. npc.nombre .. ": " .. #texto .. " caracteres (~"
@@ -282,11 +309,13 @@ local function avisar(texto)
     print("[VozGemini] Aviso: " .. texto)
     local player = getPlayer()
     if not player then return end
+    -- Java manda códigos ("(#cuota)"...): los traducimos al idioma del jugador
+    local mensaje, codigo = texto, nil
+    if VozGeminiTexto then mensaje, codigo = VozGeminiTexto.aviso(texto) end
     -- Si el problema es la key, abrimos la ventana para pegar una nueva
-    if string.find(texto, "API key", 1, true) and VozGeminiConfigUI then VozGeminiConfigUI.abrir() end
-    local limpio = string.gsub(texto, "^%((.*)%)$", "%1")
-    local ok = HaloTextHelper and pcall(HaloTextHelper.addText, player, limpio, HaloTextHelper.getColorRed())
-    if not ok then player:Say(texto) end
+    if (codigo == "key_invalida" or codigo == "sin_key") and VozGeminiConfigUI then VozGeminiConfigUI.abrir() end
+    local ok = HaloTextHelper and pcall(HaloTextHelper.addText, player, mensaje, HaloTextHelper.getColorRed())
+    if not ok then player:Say("(" .. mensaje .. ")") end
 end
 
 -- ¿Hay API key? (se revisa cada 3 s, no en cada tick: lee un archivo)
@@ -411,7 +440,7 @@ local function hablarPorSuCuenta(npc, linea, opciones, original, mensajeForzado,
             .. " Si ya está cerca y no te ha hecho nada, no le pidas que retroceda."
             .. " Dilo con tus propias palabras en español, en una frase corta."
     end
-    if VozGemini_hablarPorSuCuenta(instrucciones, objetivo.voz, mensaje) then
+    if VozGemini_hablarPorSuCuenta(instrucciones, objetivo.voz, recordarIdioma(mensaje)) then
         esperando = true
         hablante = objetivo.shell
         if VozGeminiSonido3D then seguro(VozGeminiSonido3D.actualizar, hablante) end
@@ -482,6 +511,7 @@ local function hablarConOtroNPC(item)
     agregar(partes, REGLAS_CHARLA)
     agregar(partes, lenguaje())
     if VozGeminiEmocion then agregar(partes, seguro(VozGeminiEmocion.describir, npc, player)) end
+    agregar(partes, ordenDeIdioma())
     local mensaje = "Le estás hablando a " .. otroNombre .. ", otro sobreviviente que está contigo (NO al jugador)."
         .. " El juego quiere que le digas algo con esta intención: \"" .. item.texto .. "\"."
         .. " Dilo en español, con tus palabras, en una frase corta."
@@ -492,7 +522,7 @@ local function hablarConOtroNPC(item)
     if not item.sinRespaldo then
         objetivo.respaldo = function() if sayOriginal then sayOriginal(item.shell, item.texto, item.opciones) end end
     end
-    if VozGemini_hablarPorSuCuenta(table.concat(partes, "\n\n"), npc.voz, mensaje) then
+    if VozGemini_hablarPorSuCuenta(table.concat(partes, "\n\n"), npc.voz, recordarIdioma(mensaje)) then
         esperando = true
         hablante = npc.shell
         if VozGeminiSonido3D then seguro(VozGeminiSonido3D.actualizar, hablante) end
@@ -548,7 +578,7 @@ local function empezarAHablar(player)
         npc = buscarNPC(player)
     end
     if not npc then
-        player:Say("(no hay nadie cerca para hablar)")
+        player:Say(T("nadie_cerca"))
         return
     end
 
@@ -604,7 +634,7 @@ Events.OnKeyPressed.Add(function(key)
         pcall(objetivo.shell.Say, objetivo.shell, "...")
     else
         objetivo = nil
-        if player then player:Say("(muy corto, mantén apretada la " .. nombreTecla() .. ")") end
+        if player then player:Say(T("muy_corto", nombreTecla())) end
     end
 end)
 
@@ -619,7 +649,7 @@ Events.OnTick.Add(function()
     if pendienteHablar and player then
         if getTimestampMs() - pendienteHablar > 2000 then
             pendienteHablar = nil
-            player:Say("(no se pudo interrumpir, intenta de nuevo)")
+            player:Say(T("no_interrumpir"))
         elseif not VozGemini_ocupado() and not VozGemini_estaHablando() then
             pendienteHablar = nil
             if isKeyDown(tecla()) then empezarAHablar(player) end

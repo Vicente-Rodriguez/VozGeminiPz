@@ -21,10 +21,13 @@ public class GeminiLive {
 
     private static final String MODELO = "models/gemini-3.8-live";
     private static final String URL =
-            "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=";
+            "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
     // Versión v1alpha: necesaria para el "diálogo afectivo" (la voz se adapta a tus emociones)
     private static final String URL_AFECTIVO =
-            "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContent?key=";
+            "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContent";
+    // Seguridad: la key va en un encabezado, no en la dirección (así nunca aparece en errores ni logs).
+    // Si Google no lo aceptara en la conexión de voz, volvemos a ponerla en la dirección y lo recordamos.
+    private static volatile boolean keyEnDireccion = false;
     // Si la API lo rechaza, lo desactivamos solo y seguimos sin él hasta reiniciar el juego
     private static volatile boolean afectivo = true;
     private static final HttpClient CLIENTE = HttpClient.newHttpClient(); // uno solo para todas las conversaciones
@@ -34,7 +37,8 @@ public class GeminiLive {
     private static volatile boolean ocupado = false;
 
     // Cuota: si Gemini dice que se acabó, pausamos lo automático un rato (las iniciativas no gastan intentos)
-    public static final String AVISO_CUOTA = "(Cuota de Gemini al límite. Espera un rato o revisa tu plan en aistudio.google.com)";
+    // Los avisos van como códigos: Lua los traduce al idioma del jugador (VozGeminiTexto)
+    public static final String AVISO_CUOTA = "(#cuota)";
     private static final long PAUSA_CUOTA_MS = 60000;
     private static volatile long cuotaAgotadaMs = 0;
 
@@ -131,7 +135,7 @@ public class GeminiLive {
         try {
             enviarTexto(ws, msg);
         } catch (Exception e) {
-            System.out.println("[VozGemini] No se pudo responder la funcion: " + e);
+            Log.p("No se pudo responder la funcion: " + e);
         }
     }
 
@@ -182,7 +186,7 @@ public class GeminiLive {
             o.setupListo.completeExceptionally(fin);
             o.turnoCompleto.completeExceptionally(fin);
         }
-        System.out.println("[VozGemini] Interrumpido por el jugador");
+        Log.p("Interrumpido por el jugador");
     }
 
     // ===== El NPC habla primero (con un texto que le dice la intención) =====
@@ -205,10 +209,10 @@ public class GeminiLive {
             } catch (Exception e) {
                 if (interrumpido) return; // lo cortó el jugador: no es un error
                 String aviso = traducirError(e);
-                System.out.println("[VozGemini] Error con Gemini: " + e);
+                Log.p("Error con Gemini: " + e);
                 if (AVISO_CUOTA.equals(aviso)) {
                     cuotaAgotadaMs = System.currentTimeMillis();
-                    System.out.println("[VozGemini] Cuota de Gemini al limite: pauso las iniciativas por "
+                    Log.p("Cuota de Gemini al limite: pauso las iniciativas por "
                             + (PAUSA_CUOTA_MS / 1000) + " s");
                 }
                 respuesta = aviso;
@@ -230,13 +234,13 @@ public class GeminiLive {
                 || t.contains("too many requests") || t.contains("429"))
             return AVISO_CUOTA;
         if (t.contains("api key") || t.contains("api_key") || t.contains("permission") || t.contains("unauthenticated"))
-            return "(Tu API key de Gemini no funciona. Pega una nueva en la ventana de configuración)";
+            return "(#key_invalida)";
         if (causa instanceof TimeoutException)
-            return "(Gemini tardó demasiado en responder)";
+            return "(#lento)";
         if (causa instanceof java.net.ConnectException || causa instanceof java.nio.channels.UnresolvedAddressException
                 || t.contains("connect") || t.contains("timed out"))
-            return "(No hay conexión con Gemini. Revisa tu internet)";
-        return "(error: " + causa.getMessage() + ")";
+            return "(#sin_internet)";
+        return "(#error) " + Log.tapar(causa.getMessage());
     }
 
     // ===== Las funciones que Gemini puede llamar =====
@@ -275,7 +279,7 @@ public class GeminiLive {
                         .put("properties", new JSONObject()
                                 .put("hecho", new JSONObject()
                                         .put("type", "STRING")
-                                        .put("description", "Corto, en español. Ej: 'Se llama Vicente'.")))
+                                        .put("description", "Corto. Ej: 'Se llama Vicente'.")))
                         .put("required", new JSONArray().put("hecho")));
         JSONObject grupo = new JSONObject()
                 .put("name", "contarle_al_grupo")
@@ -287,7 +291,7 @@ public class GeminiLive {
                         .put("properties", new JSONObject()
                                 .put("mensaje", new JSONObject()
                                         .put("type", "STRING")
-                                        .put("description", "Lo que les contarás, corto y en español."))
+                                        .put("description", "Lo que les contarás, corto."))
                                 .put("sobre_la_persona", new JSONObject()
                                         .put("type", "STRING")
                                         .put("enum", new JSONArray().put("a_favor").put("en_contra").put("informacion"))
@@ -324,9 +328,26 @@ public class GeminiLive {
         Conexion c = new Conexion();
         c.oyente = new Oyente();
         oyenteActual = c.oyente;
-        c.ws = CLIENTE.newWebSocketBuilder()
-                .buildAsync(URI.create((afectivo ? URL_AFECTIVO : URL) + key), c.oyente)
-                .get(10, TimeUnit.SECONDS);
+        String base = afectivo ? URL_AFECTIVO : URL;
+        try {
+            if (keyEnDireccion) {
+                c.ws = CLIENTE.newWebSocketBuilder()
+                        .buildAsync(URI.create(base + "?key=" + key), c.oyente)
+                        .get(10, TimeUnit.SECONDS);
+            } else {
+                c.ws = CLIENTE.newWebSocketBuilder()
+                        .header("x-goog-api-key", key)
+                        .buildAsync(URI.create(base), c.oyente)
+                        .get(10, TimeUnit.SECONDS);
+            }
+        } catch (ExecutionException e) {
+            if (!keyEnDireccion && e.getCause() instanceof java.net.http.WebSocketHandshakeException) {
+                keyEnDireccion = true;
+                Log.p("La conexion de voz no acepto la key en el encabezado; uso el metodo anterior");
+                return abrir(instrucciones, voz, conFunciones);
+            }
+            throw e;
+        }
         acciones.clear();
         conexion = c.ws;
         ultimaLineaJuego = null;
@@ -354,18 +375,18 @@ public class GeminiLive {
             // Si la API no acepta el diálogo afectivo, lo apagamos y reintentamos una vez sin él
             if (afectivo && !esErrorDeCuentaOKey(e)) {
                 afectivo = false;
-                System.out.println("[VozGemini] Dialogo afectivo no disponible (" + e.getCause() + "). Sigo sin el.");
+                Log.p("Dialogo afectivo no disponible (" + e.getCause() + "). Sigo sin el.");
                 return abrir(instrucciones, voz, conFunciones);
             }
             throw e;
         }
-        System.out.println("[VozGemini] Conectado en " + (System.currentTimeMillis() - t0) + " ms");
+        Log.p("Conectado en " + (System.currentTimeMillis() - t0) + " ms");
         return c;
     }
 
     private static boolean esErrorDeCuentaOKey(Throwable e) {
         String t = traducirError(e);
-        return t.contains("cuota") || t.contains("API key") || t.contains("internet");
+        return t.equals(AVISO_CUOTA) || t.equals("(#key_invalida)") || t.equals("(#sin_internet)");
     }
 
     private static void enviarTexto(WebSocket ws, JSONObject msg) {
@@ -382,7 +403,7 @@ public class GeminiLive {
 
     // El jugador habla: mientras graba, conectamos; luego mandamos el audio a medida que llega
     private static String turnoDeVoz(String instrucciones, String voz) throws Exception {
-        if (Config.apiKey() == null) return "(Falta tu API key de Gemini: aprieta la tecla de hablar para configurarla)";
+        if (Config.apiKey() == null) return "(#sin_key)";
         Conexion c = abrir(instrucciones, voz, true);
         enviarTexto(c.ws, new JSONObject().put("realtimeInput",
                 new JSONObject().put("activityStart", new JSONObject())));
@@ -408,7 +429,7 @@ public class GeminiLive {
     }
 
     private static String turnoDeTexto(String mensaje, String instrucciones, String voz) throws Exception {
-        if (Config.apiKey() == null) return "(Falta tu API key de Gemini: aprieta la tecla de hablar para configurarla)";
+        if (Config.apiKey() == null) return "(#sin_key)";
         Conexion c = abrir(instrucciones, voz, false);
         JSONObject turnoTexto = new JSONObject()
                 .put("role", "user")
@@ -427,7 +448,7 @@ public class GeminiLive {
         } catch (TimeoutException e) {
             // Gemini no alcanzó a hablar: mostramos al menos lo que decidió A-Life
             if (ultimaLineaJuego == null || ultimaLineaJuego.isEmpty()) throw e;
-            System.out.println("[VozGemini] Gemini no respondio a tiempo, uso la frase de A-Life");
+            Log.p("Gemini no respondio a tiempo, uso la frase de A-Life");
             texto = ultimaLineaJuego;
         }
         c.ws.sendClose(WebSocket.NORMAL_CLOSURE, "fin");
@@ -477,7 +498,7 @@ public class GeminiLive {
 
         @Override
         public CompletionStage<?> onClose(WebSocket ws, int code, String reason) {
-            System.out.println("[VozGemini] Gemini cerro la conexion (" + code + "): " + reason);
+            Log.p("Gemini cerro la conexion (" + code + "): " + reason);
             boolean yaTermino = turnoCompleto.isDone();
             RuntimeException e = new RuntimeException("Gemini cerro (" + code + "): " + reason);
             setupListo.completeExceptionally(e);
@@ -498,7 +519,7 @@ public class GeminiLive {
 
             if (msg.has("setupComplete")) {
                 try { reproductor.abrir(); }
-                catch (Exception e) { System.out.println("[VozGemini] No se pudo abrir el parlante: " + e); }
+                catch (Exception e) { Log.p("No se pudo abrir el parlante: " + e); }
                 setupListo.complete(null);
                 return;
             }
@@ -515,7 +536,7 @@ public class GeminiLive {
                             JSONObject args = f.optJSONObject("args");
                             String hecho = args == null ? "" : args.optString("hecho", "").trim();
                             if (!hecho.isEmpty()) hechos.add(hecho);
-                            System.out.println("[VozGemini] Recordara: " + hecho);
+                            Log.p("Recordara: " + hecho);
                             responderFuncion(f, new JSONObject().put("resultado", "guardado"));
                         } else {
                             acciones.add(f); // decir_en_el_juego: la ejecuta Lua
@@ -543,7 +564,7 @@ public class GeminiLive {
                         JSONObject inline = partes.getJSONObject(i).optJSONObject("inlineData");
                         if (inline != null) {
                             if (!hablo && finDelJugadorMs > 0) {
-                                System.out.println("[VozGemini] Empezo a hablar " +
+                                Log.p("Empezo a hablar " +
                                         (System.currentTimeMillis() - finDelJugadorMs) + " ms despues de soltar la tecla");
                             }
                             reproductor.reproducir(Base64.getDecoder().decode(inline.getString("data")));
@@ -564,7 +585,7 @@ public class GeminiLive {
             if (sc.optBoolean("turnComplete", false)) {
                 // Si Gemini solo terminó el turno para llamar a la función, seguimos esperando
                 if (usoFuncion && !hablo) {
-                    System.out.println("[VozGemini] Turno de la funcion terminado, esperando la respuesta hablada...");
+                    Log.p("Turno de la funcion terminado, esperando la respuesta hablada...");
                     return;
                 }
                 turnoCompleto.complete(transcripcion.toString().trim());

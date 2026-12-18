@@ -1,8 +1,8 @@
 {
-  "Sandbox_VozGemini": "Gemini Voice",
+  "Sandbox_VozGemini": "A-Life Gemini Voice",
   "Sandbox_VozGemini_Iniciativa": "NPCs talk to you on their own",
   "Sandbox_VozGemini_Iniciativa_tooltip": "They greet you, warn you, call out zombies and start conversations without pressing K.",
-  "Sandbox_VozGemini_GanasDeHablar": "Chattiness (%)",
+  "Sandbox_VozGemini_GanasDeHablar": "Chattiness (percent)",
   "Sandbox_VozGemini_GanasDeHablar_tooltip": "How often they react on their own. 100 = normal, 0 = urgent only, 200 = very talkative.",
   "Sandbox_VozGemini_CharlasEntreNPCs": "Voiced NPC-to-NPC chatter",
   "Sandbox_VozGemini_CharlasEntreNPCs_tooltip": "When two NPCs talk near you, Gemini voices them. Uses more API quota.",
@@ -15,5 +15,10 @@
   "Sandbox_VozGemini_ZombiesPorLuchador": "Zombies each fighter can handle",
   "Sandbox_VozGemini_ZombiesPorLuchador_tooltip": "If there are more zombies than this per NPC in the group, they retreat.",
   "Sandbox_VozGemini_Depuracion": "Debug mode (full log)",
-  "Sandbox_VozGemini_Depuracion_tooltip": "Writes the full instructions sent to Gemini into console.txt. For testing only."
+  "Sandbox_VozGemini_Depuracion_tooltip": "Writes the full instructions sent to Gemini into console.txt. For testing only.",
+  "Sandbox_VozGemini_Idioma": "NPC language",
+  "Sandbox_VozGemini_Idioma_tooltip": "Language NPCs speak and the mod's texts use. Automatic follows the game language.",
+  "Sandbox_VozGemini_Idioma_option1": "Automatic (game language)",
+  "Sandbox_VozGemini_Idioma_option2": "Español",
+  "Sandbox_VozGemini_Idioma_option3": "English"
 }

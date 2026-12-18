@@ -60,6 +60,12 @@ tasks.register('prepararWorkshop') {
                 into carpetaWorkshop
             }
         }
+        // Huella del jar: la misma que muestra ZombieBuddy al pedir aprobación.
+        // Publícala en GitHub (Releases) para que cualquiera pueda comprobar que el jar es el tuyo.
+        def huella = java.security.MessageDigest.getInstance('SHA-256')
+                .digest(tasks.named('jar').get().archiveFile.get().asFile.bytes)
+                .collect { String.format('%02x', it) }.join()
+        println "SHA-256 de VozGemini.jar: ${huella}"
         println "Listo para subir: ${carpetaWorkshop}"
     }
 }

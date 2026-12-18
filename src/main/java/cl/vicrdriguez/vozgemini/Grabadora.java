@@ -5,11 +5,13 @@ import javax.sound.sampled.AudioSystem;
 import javax.sound.sampled.TargetDataLine;
 import java.util.function.Consumer;
 
-// Graba el micrófono en trozos de 100 ms y se los pasa a quien los quiera (para enviarlos en vivo)
+// Graba el micrófono en trozos de 100 ms y se los pasa a quien los quiera (para enviarlos en vivo).
+// Seguridad: solo graba mientras la tecla de hablar está físicamente apretada, y como máximo 60 segundos.
 public class Grabadora {
 
     public static final AudioFormat FORMATO = new AudioFormat(16000f, 16, 1, true, false);
     public static final int BYTES_POR_SEGUNDO = 32000; // 16000 muestras x 2 bytes
+    private static final int MAXIMO_BYTES = BYTES_POR_SEGUNDO * 60;
 
     private static TargetDataLine linea;
     private static Thread hilo;
@@ -19,12 +21,16 @@ public class Grabadora {
     // alRecibir: se llama con cada trozo de audio (desde el hilo del micrófono)
     public static synchronized boolean empezar(Consumer<byte[]> alRecibir) {
         if (grabando) return false;
+        if (!TeclaHablar.apretada()) {
+            Log.p("Grabacion rechazada: la tecla de hablar no esta apretada");
+            return false;
+        }
         try {
             linea = AudioSystem.getTargetDataLine(FORMATO);
             linea.open(FORMATO);
             linea.start();
         } catch (Exception e) {
-            System.out.println("[VozGemini] No se pudo abrir el microfono: " + e);
+            Log.p("No se pudo abrir el microfono: " + e);
             return false;
         }
         total = 0;
@@ -41,6 +47,11 @@ public class Grabadora {
                     total += leidos;
                     alRecibir.accept(copia);
                 }
+                // Soltaste la tecla o pasó el máximo: el micrófono se apaga solo
+                if (!TeclaHablar.apretada() || total >= MAXIMO_BYTES) {
+                    grabando = false;
+                    linea.stop();
+                }
             }
         }, "VozGemini-Microfono");
         hilo.setDaemon(true);
@@ -48,13 +59,15 @@ public class Grabadora {
         return true;
     }
 
-    // Detiene la grabación; devuelve cuántos bytes se grabaron. Cuando vuelve, ya se entregaron todos los trozos.
+    // Detiene la grabación (si sigue) y devuelve cuántos bytes se grabaron.
+    // Cuando vuelve, ya se entregaron todos los trozos.
     public static synchronized int detener() {
-        if (!grabando) return 0;
+        if (hilo == null) return 0;
         grabando = false;
-        linea.stop();
+        try { linea.stop(); } catch (Exception ignored) {}
         try { hilo.join(500); } catch (InterruptedException ignored) {}
-        linea.close();
+        try { linea.close(); } catch (Exception ignored) {}
+        hilo = null;
         return total;
     }
 }

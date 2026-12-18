@@ -1,10 +1,10 @@
-name=Voz Gemini
+name=Project A-Life - Gemini Voice (Addon)
 id=VozGemini
 author=Vicente Rodriguez
 modversion=1.0.0
 versionMin=42.21
 url=https://github.com/Vicente-Rodriguez/VozGeminiPz
-description=Habla por voz con los NPC de Project A-Life. Cada uno te responde con su propia voz, personalidad y memoria (Gemini Live).
+description=Addon for Project A-Life: talk to NPCs with your voice, through an AI agent (Google Gemini). Each NPC answers out loud with its own voice, personality and memory. English / Español.
 poster=poster.png
 icon=icon.png
 require=\ZombieBuddy,\ProjectALifeNPCs

@@ -1,5 +1,12 @@
 VERSION = 1,
 
+option VozGemini.Idioma
+{
+    type = enum, numValues = 3, default = 1,
+    page = VozGemini, translation = VozGemini_Idioma,
+    valueTranslation = VozGemini_Idioma,
+}
+
 option VozGemini.Iniciativa
 {
     type = boolean, default = true,

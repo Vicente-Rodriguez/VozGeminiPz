@@ -35,7 +35,9 @@ public class Config {
             return null;
         }
         String key = p.getProperty("apiKey", "").trim();
-        return key.isEmpty() ? null : key;
+        // Algo que no puede ser una key (vacío, asteriscos, espacios...) cuenta como "sin key"
+        if (!esFormatoValido(key)) return null;
+        return key;
     }
 
     public static void crearPlantillaSiFalta() {
@@ -43,21 +45,41 @@ public class Config {
         escribir("");
     }
 
+    // Las keys de Google son letras, números, guiones y guiones bajos (las de Gemini empiezan con "AIza")
+    public static boolean esFormatoValido(String key) {
+        return key != null && key.length() >= 20 && key.matches("[A-Za-z0-9_\\-]+");
+    }
+
     // Guarda la key que pegó el jugador (quita espacios y saltos de línea que se cuelan al copiar)
     public static boolean guardarApiKey(String key) {
         String limpia = key == null ? "" : key.replaceAll("\\s+", "");
-        if (limpia.isEmpty()) return false;
-        return escribir(limpia);
+        if (!esFormatoValido(limpia)) return false;
+        String anterior = apiKey();
+        if (!escribir(limpia)) return false;
+        // Queda registrado cada cambio de key (solo el final), por si algo la cambia sin que el jugador sepa
+        Log.p("API key " + (anterior == null ? "configurada" : "cambiada") + " (termina en " + finalDe(limpia) + ")");
+        return true;
+    }
+
+    private static String finalDe(String key) {
+        return key.length() <= 4 ? "****" : key.substring(key.length() - 4);
+    }
+
+    // Para mostrarla en la ventana sin revelarla: "AIza...1a2B" (o "" si no hay)
+    public static String keyEnmascarada() {
+        String key = apiKey();
+        if (key == null) return "";
+        return key.substring(0, Math.min(4, key.length())) + "..." + finalDe(key);
     }
 
     private static boolean escribir(String key) {
         try {
             CARPETA.mkdirs();
             java.nio.file.Files.writeString(ARCHIVO.toPath(), PLANTILLA + "apiKey=" + key + "\n", StandardCharsets.UTF_8);
-            System.out.println("[VozGemini] Configuracion guardada en " + ARCHIVO);
+            Log.p("Configuracion guardada en " + ARCHIVO);
             return true;
         } catch (IOException e) {
-            System.out.println("[VozGemini] No se pudo escribir " + ARCHIVO + ": " + e);
+            Log.p("No se pudo escribir " + ARCHIVO + ": " + e);
             return false;
         }
     }
@@ -74,18 +96,20 @@ public class Config {
         Thread t = new Thread(() -> {
             try {
                 HttpClient cliente = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build();
+                // La key va en un encabezado, no en la dirección
                 HttpRequest pedido = HttpRequest.newBuilder()
-                        .uri(URI.create("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1&key=" + key))
+                        .uri(URI.create("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1"))
+                        .header("x-goog-api-key", key)
                         .timeout(Duration.ofSeconds(10))
                         .GET().build();
                 int codigo = cliente.send(pedido, HttpResponse.BodyHandlers.discarding()).statusCode();
                 if (codigo == 200) estadoPrueba = "ok";
                 else if (codigo == 429) estadoPrueba = "cuota";
                 else estadoPrueba = "invalida"; // 400 / 401 / 403: key mal copiada o sin permiso
-                System.out.println("[VozGemini] Prueba de API key: " + estadoPrueba + " (" + codigo + ")");
+                Log.p("Prueba de API key: " + estadoPrueba + " (" + codigo + ")");
             } catch (Exception e) {
                 estadoPrueba = "sin_internet";
-                System.out.println("[VozGemini] Prueba de API key sin conexion: " + e);
+                Log.p("Prueba de API key sin conexion: " + e);
             }
         }, "VozGemini-ProbarKey");
         t.setDaemon(true);
