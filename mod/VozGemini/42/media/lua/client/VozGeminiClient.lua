@@ -2,9 +2,11 @@
 local TECLA = Keyboard.KEY_K
 
 -- Cada cuánto pueden hablarte los NPCs por su cuenta (en milisegundos)
-local ESPERA_POR_NPC = 60000   -- el mismo NPC, máximo una vez por minuto
-local ESPERA_GLOBAL  = 15000   -- entre todos, máximo una vez cada 15 segundos
-local DISTANCIA_MAX  = 8       -- casillas
+local ESPERA_POR_NPC = 45000   -- el mismo NPC, máximo una vez cada 45 segundos
+local ESPERA_GLOBAL  = 10000   -- entre todos, máximo una vez cada 10 segundos
+local ESPERA_URGENTE = 4000    -- avisos urgentes ("¡cuidado, atrás tuyo!") pueden saltarse la espera del NPC
+local DISTANCIA_MAX  = 8       -- casillas (conversación)
+local DISTANCIA_SALUDO = 14    -- A-Life saluda desde hasta 14 casillas
 
 -- Si los NPCs pueden decir garabatos (pon false si no quieres)
 local GROSERIAS = true
@@ -261,6 +263,14 @@ local function mostrarRespuesta(texto)
 
     if npc and not esError then
         if VozGeminiMemoria then seguro(VozGeminiMemoria.guardar, npc.uid, dijo, texto) end
+        -- ¿Te dijo "no des un paso más"? Desde ahora vigila si le haces caso
+        local player = getPlayer()
+        if player and not npc.despedida and VozGeminiConsecuencias
+                and seguro(VozGeminiConsecuencias.esAdvertencia, texto)
+                and seguro(VozGeminiConsecuencias.anotarAdvertencia, npc, player, texto) then
+            -- Deja de "conversar": queda en guardia y libre para reaccionar
+            if sesion and sesion.uid == npc.uid then cerrarSesion(player) end
+        end
         local mostrado = ProjectALife.SpeechBubbles
             and seguro(ProjectALife.SpeechBubbles.show, npc.shell, texto, nil, "directed", npc.uid)
         if not mostrado then npc.shell:Say(texto) end
@@ -283,7 +293,7 @@ local function quiereHablar(shell, texto, opciones)
     if Ux and seguro(Ux.anyOpen) then return nil end -- el menú de A-Life está abierto
 
     local dx, dy = shell:getX() - player:getX(), shell:getY() - player:getY()
-    if dx * dx + dy * dy > DISTANCIA_MAX * DISTANCIA_MAX then return nil end
+    if dx * dx + dy * dy > DISTANCIA_SALUDO * DISTANCIA_SALUDO then return nil end
 
     local uid = seguro(ProjectALife.Speech.variable, shell, "ALifeUID")
     if not uid then return nil end
@@ -300,11 +310,14 @@ local function quiereHablar(shell, texto, opciones)
 end
 
 -- El NPC te habla primero: Gemini dice con su voz lo que A-Life decidió
-local function hablarPorSuCuenta(npc, linea, opciones, original, mensajeForzado)
+-- modo "charla": se queda un rato para que le puedas contestar
+local function hablarPorSuCuenta(npc, linea, opciones, original, mensajeForzado, modo)
     local player = getPlayer()
     objetivo = prepararNPC(npc)
     objetivo.iniciativa = true
-    objetivo.respaldo = function() original(npc.shell, linea, opciones) end
+    if original and linea and linea ~= "" then
+        objetivo.respaldo = function() original(npc.shell, linea, opciones) end
+    end
     seguro(ProjectALife.Speech.face, npc.shell, player)
 
     local instrucciones = armarInstrucciones(objetivo, player, REGLAS_INICIATIVA)
@@ -334,13 +347,21 @@ local function hablarPorSuCuenta(npc, linea, opciones, original, mensajeForzado)
                 and seguro(VozGeminiConsecuencias.esAdvertencia, linea) then
             seguro(VozGeminiConsecuencias.anotarAdvertencia, objetivo, player, linea)
         -- Si no es enemigo ni te está advirtiendo, se queda un rato para que puedas responderle
-        elseif not mensajeForzado and not hostilidad then
+        elseif (modo == "charla" or not mensajeForzado) and not hostilidad then
             abrirSesion(objetivo, player)
         end
         return true
     end
     objetivo = nil
     return false
+end
+
+-- ¿Este NPC puede hablarte ahora? (las esperas son las mismas para A-Life y para nuestras reacciones)
+local function puedeHablar(uid, urgente)
+    local ahora = getTimestampMs()
+    if ahora - ultimaVezGlobal < (urgente and ESPERA_URGENTE or ESPERA_GLOBAL) then return false end
+    if not urgente and ahora - (ultimaVezNPC[uid] or -ESPERA_POR_NPC) < ESPERA_POR_NPC then return false end
+    return true
 end
 
 -- Envolvemos el "hablar" de A-Life para que sus frases dirigidas a ti las diga Gemini
@@ -437,12 +458,26 @@ Events.OnTick.Add(function()
         despedido = nil
     end
 
-    -- ¿Ignoraste una advertencia? Sube de nivel y te lo dice (aunque esté en pausa de cooldown)
+    -- ¿Ignoraste una advertencia? Saca el arma o ataca, y te lo dice (aunque esté en pausa de cooldown)
     if not grabando and not esperando and player and VozGeminiConsecuencias and sayOriginal then
-        local a = seguro(VozGeminiConsecuencias.revisar, player, sesion and sesion.uid)
+        local a = seguro(VozGeminiConsecuencias.revisar, player)
         if a then
+            if sesion and sesion.uid == a.npc.uid then cerrarSesion(player) end
             local mensaje = VozGeminiConsecuencias.mensaje(a)
-            pcall(hablarPorSuCuenta, a.npc, a.linea or "Stay back!", nil, sayOriginal, mensaje)
+            pcall(hablarPorSuCuenta, a.npc, "", nil, nil, mensaje)
+        end
+    end
+
+    -- El NPC reacciona por su cuenta a lo que pasa (te ve llegar, te acercas, zombies, silencio...)
+    if not grabando and not esperando and not despedido and player and VozGeminiReacciones
+            and not VozGemini_estaHablando() then
+        local r = seguro(VozGeminiReacciones.revisar, player, puedeHablar, sesion and sesion.uid)
+        if r then
+            local ahora = getTimestampMs()
+            ultimaVezGlobal = ahora
+            ultimaVezNPC[r.npc.uid] = ahora
+            print("[VozGemini] Reaccion de " .. tostring(r.npc.uid) .. ": " .. r.motivo)
+            pcall(hablarPorSuCuenta, r.npc, "", nil, nil, r.mensaje, r.modo)
         end
     end
 

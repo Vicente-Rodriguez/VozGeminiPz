@@ -46,6 +46,10 @@ function E.emocion(npc, player)
     -- Te está apuntando (enfrentamiento de A-Life)
     if seguro(ProjectALife.Standoff.talking, record, player) == true then return "apuntando" end
 
+    -- Superado por los zombies: retrocede con miedo
+    local valor = data.VozGeminiValor
+    if type(valor) == "table" and valor.estado == "superado" then return "miedo" end
+
     -- Huyendo o peleando contra otros
     local por = seguro(ProjectALife.Talk.busyWhy, record, getTimestampMs())
     if por == "fight" or por == "flee" then return "agitado" end

@@ -26,9 +26,10 @@ C.TENSION_BAJA_MS = 90000  -- la tensión baja 1 punto cada 90 s
 
 C.CASTIGO_ADVERTENCIA = { -5, "You ignored their warning to keep back." } -- se multiplica por el nivel
 C.ADVERTENCIA_MS = 30000   -- cuánto tiempo vigila si le haces caso a una advertencia
-C.ACERCARSE      = 1.5     -- cuántos metros más cerca cuenta como "no hacer caso"
-C.CERCA_MAX      = 4       -- solo cuenta si quedas a menos de esta distancia
-C.NIVEL_MAX      = 3       -- en el nivel 3 te da el ultimátum; si sigues, ataca
+C.ACERCARSE      = 0.7     -- un paso más cerca ya cuenta como "no hacer caso"
+C.PEGADO         = 1.5     -- a esta distancia ya estás encima de él (cuenta aunque no hayas avanzado tanto)
+C.CERCA_MAX      = 7       -- solo cuenta si quedas a menos de esta distancia
+-- Nivel 1: te advirtió. Das el paso -> saca el arma y te apunta (nivel 2). Das otro -> ataca.
 
 C.PERDON_TOLERA_MS = 240000 -- si te perdona, él y su grupo te toleran 4 minutos
 C.DISCULPA_SUBE    = 2       -- una disculpa sincera sube un poco su opinión...
@@ -150,7 +151,10 @@ function C.subirTension(npc, player, cuanto, amenazo)
         if C.volverHostil(npc, player) then return "hostil" end
     end
     if antes < C.TENSION_ARMA and valor >= C.TENSION_ARMA and not apuntando then
-        if C.empunar(npc, player) then return "arma" end
+        if C.empunar(npc, player) then
+            C.vigilarApuntando(npc, player)
+            return "arma"
+        end
     end
     return nil
 end
@@ -314,7 +318,10 @@ end
 local PALABRAS_ADVERTENCIA = {
     "stop", "stay", "back off", "step back", "get back", "close enough", "far enough", "right there",
     "hold it", "don't move", "dont move", "keep your distance", "not a step", "no closer", "closer", "freeze",
-    "alto", "quieto", "atrás", "atras", "retrocede", "no te acerques", "ni un paso", "distancia", "ahí mismo",
+    "alto ahí", "alto ahi", "quieto", "atrás", "atras", "retrocede", "no te acerques", "ni un paso",
+    "un paso más", "un paso mas", "no des un paso", "no avances", "detente", "quédate ahí", "quedate ahi",
+    "aléjate", "alejate", "no te muevas", "mantén la distancia", "manten la distancia", "ahí mismo", "ahi mismo",
+    "no te me acerques", "ni se te ocurra acercarte", "más cerca", "mas cerca",
 }
 
 function C.esAdvertencia(linea)
@@ -325,46 +332,73 @@ function C.esAdvertencia(linea)
     return false
 end
 
--- El NPC te acaba de advertir: anotamos a qué distancia estabas
+local function copiaNPC(npc)
+    return { uid = npc.uid, shell = npc.shell, record = npc.record, nombre = npc.nombre }
+end
+
+-- El NPC te acaba de advertir ("no des un paso más"): anotamos a qué distancia estabas
 function C.anotarAdvertencia(npc, player, linea)
-    if not npc or not player or teTieneConfianza(npc, player) then return end
+    if not npc or not player or teTieneConfianza(npc, player) then return false end
+    -- Si ya es tu enemigo, no hay nada que advertir: ya te ataca
+    if seguro(ProjectALife.Relations.hostileToPlayer, registroDe(npc), player) == true then return false end
     local a = advertencias[npc.uid]
-    if a and a.nivel > 1 then return end -- ya hay una advertencia en curso
+    if a and a.nivel > 1 then return false end -- ya te está apuntando: sigue vigilando eso
     advertencias[npc.uid] = {
-        npc = { uid = npc.uid, shell = npc.shell, record = npc.record, nombre = npc.nombre },
-        nivel = 1, distancia = distancia(npc.shell, player),
+        npc = copiaNPC(npc), nivel = 1, distancia = distancia(npc.shell, player),
         hastaMs = getTimestampMs() + C.ADVERTENCIA_MS, linea = linea,
+    }
+    -- Se queda mirándote, atento a lo que haces
+    seguro(ProjectALife.Speech.face, npc.shell, player)
+    print("[VozGemini] " .. tostring(npc.nombre or npc.uid) .. " te advirtio a "
+        .. math.floor(advertencias[npc.uid].distancia * 10 + 0.5) / 10 .. " m: vigilando si te acercas")
+    return true
+end
+
+-- Ya te está apuntando (sacó el arma): si te acercas, ataca
+function C.vigilarApuntando(npc, player)
+    advertencias[npc.uid] = {
+        npc = copiaNPC(npc), nivel = 2, distancia = distancia(npc.shell, player),
+        hastaMs = getTimestampMs() + C.ADVERTENCIA_MS,
     }
 end
 
+function C.advertenciaDe(uid)
+    return advertencias[uid]
+end
+
 -- Cada tick: ¿le hiciste caso? Devuelve la advertencia que subió de nivel (o nil)
--- sesionUid: con quién estás conversando ahora (eso no cuenta como acercarse a la mala)
-function C.revisar(player, sesionUid)
+function C.revisar(player)
     if not player then return nil end
     local ahora = getTimestampMs()
     for uid, a in pairs(advertencias) do
         local shell = a.npc.shell
-        if ahora > a.hastaMs or seguro(shell.isDead, shell) == true or uid == sesionUid then
+        if ahora > a.hastaMs or seguro(shell.isDead, shell) == true then
             advertencias[uid] = nil
         else
             local d = distancia(shell, player)
-            if d < a.distancia - C.ACERCARSE and d <= C.CERCA_MAX then
+            local avanzo = d < a.distancia - C.ACERCARSE or (d <= C.PEGADO and a.distancia > C.PEGADO)
+            if avanzo and d <= C.CERCA_MAX then
                 a.distancia = d
                 a.hastaMs = ahora + C.ADVERTENCIA_MS
 
-                -- Ya le había dado el ultimátum y te acercaste igual: ataca
-                if a.nivel >= C.NIVEL_MAX then
+                -- Ya te apuntaba y diste otro paso: ataca
+                if a.nivel >= 2 then
                     advertencias[uid] = nil
                     a.hostil = C.volverHostil(a.npc, player)
+                    a.accion = "hostil"
                     return a
                 end
 
-                a.nivel = a.nivel + 1
-                local castigo = C.CASTIGO_ADVERTENCIA
-                C.bajarOpinion(a.npc, player, castigo[1] * (a.nivel - 1), castigo[2])
+                -- Te advirtió y diste el paso igual: se pone en guardia, saca el arma y te apunta
+                a.nivel = 2
+                C.bajarOpinion(a.npc, player, C.CASTIGO_ADVERTENCIA[1], C.CASTIGO_ADVERTENCIA[2])
                 C.escalar(a.npc, player)
-                a.accion = C.subirTension(a.npc, player, 1, false)
-                if a.accion == "hostil" then advertencias[uid] = nil end
+                if C.empunar(a.npc, player) then
+                    a.accion = "arma"
+                    tensiones[uid] = { valor = math.max(tensionActual(uid), C.TENSION_ARMA), ms = ahora }
+                else
+                    a.accion = "ultimatum" -- no pudo sacar arma: último aviso a gritos
+                end
                 return a
             end
         end
@@ -383,12 +417,7 @@ function C.mensaje(a)
         return "Le advertiste y siguió acercándose (está a " .. metros .. " metros). SACASTE TU ARMA y le estás"
             .. " apuntando: ordénale que se detenga y levante las manos, o disparas. Una sola frase corta, muy tensa."
     end
-    if a.nivel >= C.NIVEL_MAX then
-        return "Es la TERCERA vez que esta persona se acerca después de que le advertiste que no lo hiciera"
-            .. " (ahora está a " .. metros .. " metros). Dale un ultimátum: es tu ÚLTIMO aviso, si da"
-            .. " un paso más la atacas. Muy tenso, con rabia. Una sola frase corta."
-    end
-    return "Le advertiste que no se acercara y la persona SIGUIÓ acercándose (ahora está a " .. metros .. " metros)."
-        .. " Dale una segunda advertencia mucho más dura y tensa: que pare ya o habrá consecuencias."
-        .. " Una sola frase corta."
+    return "Le advertiste que no se acercara y la persona dio el paso igual (está a " .. metros .. " metros)."
+        .. " Te pones en guardia: dale tu ÚLTIMO aviso a gritos, si da un paso más la atacas."
+        .. " Muy tenso, con rabia. Una sola frase corta."
 end

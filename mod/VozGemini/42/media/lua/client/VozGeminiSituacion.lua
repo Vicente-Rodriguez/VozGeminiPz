@@ -170,6 +170,19 @@ function S.estadoNPC(npc, player, lineas)
 
     seguro(S.ocupacion, npc, player, lineas, cerca, cx, cy)
 
+    -- Valor (VozGeminiValor, lado servidor): ¿son demasiados o están en grupo?
+    local valor = data.VozGeminiValor
+    if type(valor) == "table" and (valor.zombies or 0) > 0 then
+        local ellos = (valor.aliados or 0) + 1
+        if valor.estado == "superado" then
+            table.insert(lineas, "Son " .. valor.zombies .. " zombies y ustedes solo " .. ellos
+                .. ": son DEMASIADOS. Estás retrocediendo para no morir; quieres salir de ahí, no pelear.")
+        elseif valor.estado == "confiado" then
+            table.insert(lineas, "Hay " .. valor.zombies .. " zombies, pero están en grupo (" .. ellos
+                .. "): se sienten capaces de hacerles frente.")
+        end
+    end
+
     if data.ProjectALifeCombatPhase ~= nil and data.ProjectALifeCombatPhase ~= "idle" then
         table.insert(lineas, "Estás en pleno combate.")
     elseif data.ProjectALifeDangerPosture == "threat" then
