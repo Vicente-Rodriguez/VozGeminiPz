@@ -26,6 +26,8 @@ R.AJUSTES = {
 }
 
 local estado = {}    -- uid -> lo que recuerda de ti
+local enPuertaDesde = nil  -- desde cuándo estás en la puerta de un lugar con NPC adentro
+local puertaAvisoMs = {}   -- uid -> última vez que te preguntó quién eres desde adentro
 local proximoMs = 0
 local muertes = {}   -- zombies que mataste hace poco { x, y, ms }
 
@@ -160,6 +162,21 @@ function R.revisar(player, puede, sesionUid)
         if mejor and mejor.prioridad <= prioridad then return end
         if not puede(npc.uid, urgente) then return end
         mejor = { prioridad = prioridad, npc = npc, motivo = motivo, mensaje = mensaje, modo = "charla" }
+    end
+
+    -- 0) Estás en la puerta de un lugar con gente adentro: alguien te pregunta quién eres
+    local adentro = VozGeminiPuertas and seguro(VozGeminiPuertas.npcTrasPuerta, player) or nil
+    if adentro then
+        enPuertaDesde = enPuertaDesde or ahora
+        if ahora - enPuertaDesde >= 4000 and ahora - (puertaAvisoMs[adentro.uid] or -120000) >= 120000
+                and not (VozGeminiSituacion and seguro(VozGeminiSituacion.hostilidad, adentro, player)) then
+            proponer(2, adentro, "alguien en la puerta",
+                "Alguien está afuera, en la puerta de tu refugio, hace unos segundos. Pregúntale a través de la"
+                .. " puerta quién es y qué quiere, con la confianza o desconfianza que te corresponda. Una frase corta.")
+            if mejor and mejor.npc == adentro then puertaAvisoMs[adentro.uid] = ahora end
+        end
+    else
+        enPuertaDesde = nil
     end
 
     for _, c in ipairs(npcsCerca(player)) do

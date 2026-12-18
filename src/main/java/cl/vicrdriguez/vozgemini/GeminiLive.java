@@ -156,6 +156,7 @@ public class GeminiLive {
     // Soltar K: deja de grabar. Devuelve false si fue muy corto (y se cancela)
     public static boolean terminarConversacion() {
         int bytes = Grabadora.detener();
+        Log.p(String.format("Tecla soltada: %.1f s de audio", bytes / (double) Grabadora.BYTES_POR_SEGUNDO));
         if (respuesta != null) { soltoTecla = true; return true; } // ya hay un aviso que mostrar (error)
         if (bytes < Grabadora.BYTES_POR_SEGUNDO / 2) { // menos de medio segundo
             cancelado = true;
@@ -173,6 +174,10 @@ public class GeminiLive {
 
     // El jugador apretó la tecla mientras el NPC hablaba o pensaba: cortamos todo
     public static void interrumpir() {
+        // Lo que esté sonando se corta y el parlante se cierra de verdad (si no, quedaba "hablando" para siempre)
+        Reproductor.cortar();
+        Oyente actual = oyenteActual;
+        if (actual != null) actual.reproductor.cerrar();
         if (!ocupado) return;
         interrumpido = true;
         cancelado = true;
@@ -217,6 +222,9 @@ public class GeminiLive {
                 }
                 respuesta = aviso;
             } finally {
+                // Pase lo que pase, el parlante de este turno queda cerrado
+                Oyente o = oyenteActual;
+                if (o != null) o.reproductor.cerrar();
                 conexion = null;
                 ocupado = false;
             }
@@ -308,8 +316,20 @@ public class GeminiLive {
                                         .put("type", "STRING")
                                         .put("description", "Lo que dice que te da.")))
                         .put("required", new JSONArray().put("que_ofrece")));
+        JSONObject puerta = new JSONObject()
+                .put("name", "abrir_la_puerta")
+                .put("description", "Úsala si decides dejar entrar a la persona que está afuera, en la puerta de tu "
+                        + "refugio. El juego decide si de verdad abres según tu confianza y el peligro: sé coherente "
+                        + "con el 'resultado'.")
+                .put("parameters", new JSONObject()
+                        .put("type", "OBJECT")
+                        .put("properties", new JSONObject()
+                                .put("motivo", new JSONObject()
+                                        .put("type", "STRING")
+                                        .put("description", "Por qué la dejas entrar, corto.")))
+                        .put("required", new JSONArray().put("motivo")));
         return new JSONArray().put(new JSONObject().put("functionDeclarations",
-                new JSONArray().put(decir).put(recordar).put(grupo).put(regalo)));
+                new JSONArray().put(decir).put(recordar).put(grupo).put(regalo).put(puerta)));
     }
 
     // ===== Conexión =====
@@ -347,6 +367,11 @@ public class GeminiLive {
                 return abrir(instrucciones, voz, conFunciones);
             }
             throw e;
+        }
+        // Lo interrumpieron mientras se conectaba: cerramos esta conexión en vez de dejarla abierta
+        if (interrumpido) {
+            c.ws.abort();
+            throw new RuntimeException("interrumpido");
         }
         acciones.clear();
         conexion = c.ws;

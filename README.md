@@ -34,6 +34,10 @@ Mod para **Project Zomboid (Build 42)** que reemplaza el chat de texto de **Proj
 - Puedes **suplicar o disculparte** para calmar las cosas; si te perdona, su grupo deja de atacarte.
 - Hablarle con **amabilidad** sube un poco su opinión de ti (con tope: la confianza de verdad se gana con hechos).
 
+**Puertas**
+- Si hay sobrevivientes encerrados en un lugar (una iglesia, una casa), puedes **hablarles a través de la puerta** y pedirles que te abran. Si te quedas en la puerta, alguien de adentro pregunta quién eres.
+- **Abren solo si te ganaste su confianza.** No abren si tienes un arma en la mano y no te conocen bien, ni si hay zombies detrás tuyo. Si abren, todo el grupo te tolera adentro por un rato.
+
 **Lo que haces también cuenta**
 - **Regalos:** toma algo en la mano y ofréceselo ("toma, te traje esto"). El objeto pasa a su inventario; si es una venda o medicina y está herido, la usa para curarse.
 - **Salvarle la vida:** si matas al zombie que lo está mordiendo, lo recuerda para siempre y te lo agradece en el momento.
@@ -121,6 +125,7 @@ VozGeminiPz/
 │           │   ├── VozGeminiReacciones.lua     # Cuándo un NPC te habla por su cuenta
 │           │   ├── VozGeminiGrupo.lua          # El NPC le cuenta a su grupo lo que piensa de ti
 │           │   ├── VozGeminiHechos.lua         # Regalos, salvarle la vida y lo que anota A-Life
+│           │   ├── VozGeminiPuertas.lua        # Hablar a través de una puerta y que te abran
 │           │   ├── VozGeminiIndicador.lua      # Indicador en pantalla (grabando / pensando)
 │           │   ├── VozGeminiConfigUI.lua       # Ventana para pegar la API key
 │           │   ├── VozGeminiSituacion.lua      # Qué está pasando alrededor del NPC
@@ -179,6 +184,8 @@ Necesitas **JDK 25** y Project Zomboid instalado en la ruta por defecto de Steam
 ```
 
 Compila el `.jar` y copia el mod completo a `%USERPROFILE%\Zomboid\mods\VozGemini\`. Cada `.jar` nuevo hay que aprobarlo otra vez en ZombieBuddy.
+
+**Ojo:** el juego también carga mods desde `Zomboid\Workshop\`. Después de correr `prepararWorkshop` existen dos copias del mod, y el juego puede cargar cualquiera de las dos. Por eso `instalarMod` actualiza ambas. En `console.txt`, la línea `[ZB] added to classpath:` dice de qué carpeta se cargó el jar.
 
 El registro del juego (`%USERPROFILE%\Zomboid\console.txt`) muestra todo lo que hace el mod con el prefijo `[VozGemini]`: cuánto tardó en conectar y en responder, qué decidió A-Life, cambios de reputación, advertencias y reacciones.
 

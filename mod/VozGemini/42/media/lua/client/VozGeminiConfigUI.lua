@@ -44,15 +44,24 @@ local function limpiar(texto)
 end
 
 -- Saca la key de lo que se pegó, aunque venga con espacios raros, comillas o texto alrededor.
--- Las keys de Gemini empiezan con "AIza" y siguen con letras, números, - y _
-local LETRAS = "[A-Za-z0-9_%-]"
-local function extraerKey(texto)
-    local t = tostring(texto or "")
-    local k = string.match(t, "AIza" .. LETRAS .. "+")
+-- Formatos: "AQ.Ab8R..." (las nuevas de AI Studio, desde mayo de 2026) o "AIza..." (las antiguas).
+-- Llevan letras, números, -, _ y puntos (¡el punto de "AQ." es parte de la key!)
+local LETRAS = "[A-Za-z0-9_%-%.]"
+local function buscar(t, inicio)
+    local desde = string.find(t, inicio, 1, true)
+    if not desde then return nil end
+    local k = string.match(t, LETRAS .. "+", desde)
     -- Pegada dos veces seguidas: nos quedamos con la primera
-    local segunda = k and string.find(k, "AIza", 5, true)
+    local segunda = k and string.find(k, inicio, #inicio + 1, true)
     if segunda then k = string.sub(k, 1, segunda - 1) end
     if k and #k >= 30 then return k end
+    return nil
+end
+
+local function extraerKey(texto)
+    local t = tostring(texto or "")
+    local k = buscar(t, "AQ.") or buscar(t, "AIza")
+    if k then return k end
     -- Otras keys de Google (por si cambian el formato): un bloque largo de esos caracteres
     for bloque in string.gmatch(t, LETRAS .. "+") do
         if #bloque >= 30 then return bloque end
@@ -68,8 +77,9 @@ local function diagnostico(texto)
         local b = string.byte(t, i)
         if not string.match(string.sub(t, i, i), LETRAS) and #raros < 8 then table.insert(raros, tostring(b)) end
     end
-    print("[VozGemini] Key pegada no reconocida: largo " .. #t .. ", empieza con AIza: "
-        .. tostring(string.sub(t, 1, 4) == "AIza") .. ", caracteres raros (codigos): " .. table.concat(raros, " "))
+    print("[VozGemini] Key pegada no reconocida: largo " .. #t .. ", empieza con AQ. o AIza: "
+        .. tostring(string.sub(t, 1, 3) == "AQ." or string.sub(t, 1, 4) == "AIza")
+        .. ", caracteres raros (codigos): " .. table.concat(raros, " "))
 end
 
 function UI:new()

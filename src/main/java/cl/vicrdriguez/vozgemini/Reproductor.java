@@ -42,7 +42,7 @@ public class Reproductor {
         float[] g = ganancias();
         izqAnterior = g[0];
         derAnterior = g[1];
-        sonando = true;
+        // "sonando" se activa recién cuando llega audio (no al conectar): así significa "está hablando de verdad"
     }
 
     // Volumen de cada parlante según la posición (paneo de "potencia constante")
@@ -63,7 +63,8 @@ public class Reproductor {
 
     // pcm: audio mono de 16 bits, como lo manda Gemini
     public synchronized void reproducir(byte[] pcm) {
-        if (linea == null) return;
+        if (linea == null || cortado) return;
+        sonando = true;
         int muestras = pcm.length / 2;
         for (int inicio = 0; inicio < muestras; inicio += MUESTRAS_POR_BLOQUE) {
             if (cortado) return;

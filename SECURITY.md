@@ -18,8 +18,8 @@ Project A-Life - Gemini Voice (id `VozGemini`) es un mod Java: como todo mod Jav
 
 - Se guarda **solo en tu PC**, fuera de la carpeta del mod, y nunca en el código ni en el repositorio.
 - Viaja a Google en un **encabezado cifrado**, no dentro de la dirección web.
-- Si por error aparece en un mensaje, el mod la **tapa** antes de escribir en `console.txt` (verás `AIza***`). Así puedes compartir tu log para pedir ayuda sin exponerla.
-- La ventana de configuración muestra el principio y el final de la key guardada (`AIza...1a2B`), y el log registra cada vez que cambia. Si alguna vez cambia sin que tú la hayas cambiado, lo vas a notar.
+- Si por error aparece en un mensaje, el mod la **tapa** antes de escribir en `console.txt` (verás `AQ.***` o `AIza***`). Así puedes compartir tu log para pedir ayuda sin exponerla.
+- La ventana de configuración muestra el principio y el final de la key guardada (`AQ.A...1a2B`), y el log registra cada vez que cambia. Si alguna vez cambia sin que tú la hayas cambiado, lo vas a notar.
 - **Nunca compartas tu key.** Si crees que se filtró, bórrala en Google AI Studio y crea una nueva.
 
 ## Qué datos salen de tu PC
@@ -56,7 +56,7 @@ Si encuentras una vulnerabilidad, no la publiques en los comentarios del Worksho
 - **Network:** only `generativelanguage.googleapis.com` (Google Gemini), always encrypted. Nothing is sent to the author or anyone else.
 - **Files:** only `Zomboid/VozGemini/config.properties` (your API key).
 - **Browser:** only `https://aistudio.google.com/api-keys`, after you confirm.
-- **API key:** stays on your PC, travels in an encrypted header, and is masked (`AIza***`) if it ever shows up in a log. The setup window shows which key is saved (`AIza...1a2B`) and every change is logged.
+- **API key:** stays on your PC, travels in an encrypted header, and is masked (`AQ.***` or `AIza***`) if it ever shows up in a log. The setup window shows which key is saved (`AQ.A...1a2B`) and every change is logged.
 - **Your data:** your voice and the NPC context go to Google Gemini under **your own** key and Google account. On Gemini's free quota, Google may use that content to improve its products and humans may review it, so **don't say personal information** while talking to NPCs. You must be **18 or older** to use the Gemini API. See the [Gemini API terms](https://ai.google.dev/gemini-api/terms).
 - **Other mods** share the same Lua environment: install only mods you trust.
 - **Report vulnerabilities privately** via the repository's Security tab on GitHub.

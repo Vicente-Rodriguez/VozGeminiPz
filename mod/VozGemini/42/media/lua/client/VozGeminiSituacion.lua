@@ -297,6 +297,11 @@ function S.describir(npc, player)
     seguro(S.estadoNPC, npc, player, lineas)
     seguro(S.estadoJugador, player, lineas, npc.shell)
     seguro(S.ambiente, npc.shell, lineas)
+    -- ¿La persona está afuera, en la puerta de tu refugio?
+    if VozGeminiPuertas then
+        local puerta = seguro(VozGeminiPuertas.contexto, npc, player)
+        if puerta then table.insert(lineas, puerta) end
+    end
 
     local texto = "SITUACIÓN EN ESTE MOMENTO:\n- " .. table.concat(lineas, "\n- ")
     -- Solo la regla que aplica ahora (mandar todas gasta cuota y confunde)

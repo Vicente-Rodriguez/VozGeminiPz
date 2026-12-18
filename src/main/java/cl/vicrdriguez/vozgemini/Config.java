@@ -45,9 +45,10 @@ public class Config {
         escribir("");
     }
 
-    // Las keys de Google son letras, números, guiones y guiones bajos (las de Gemini empiezan con "AIza")
+    // Las keys de Google son letras, números, guiones, guiones bajos y puntos.
+    // Formatos: "AQ.Ab8R..." (las nuevas de AI Studio, desde mayo de 2026) o "AIza..." (las antiguas)
     public static boolean esFormatoValido(String key) {
-        return key != null && key.length() >= 20 && key.matches("[A-Za-z0-9_\\-]+");
+        return key != null && key.length() >= 20 && key.matches("[A-Za-z0-9_.\\-]+");
     }
 
     // Guarda la key que pegó el jugador (quita espacios y saltos de línea que se cuelan al copiar)

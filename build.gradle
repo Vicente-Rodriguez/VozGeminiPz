@@ -27,29 +27,44 @@ jar{
 }
 
 //Tarea de gradle > Permite compilar cada vez que se modifica el mod , asi no se tiene que hacer manual
-tasks.register('instalarMod', Copy) {
+// Carpeta que arma prepararWorkshop. Ojo: el juego TAMBIÉN carga el mod desde ahí,
+// así que instalarMod la mantiene al día (si no, el juego podría cargar una copia vieja).
+def carpetaWorkshop = "${System.getProperty('user.home')}/Zomboid/Workshop/VozGemini"
+
+// Copia el mod (Lua + jar) a una carpeta de mods
+def copiarMod = { String destino ->
+    project.delete "${destino}/42/media/lua"
+    project.copy {
+        from('mod/VozGemini') { exclude '**/*.jar', '**/.gitkeep' }
+        into destino
+    }
+    project.copy {
+        from(tasks.named('jar'))
+        into "${destino}/42/media/java"
+    }
+}
+
+//Tarea de gradle > Permite compilar cada vez que se modifica el mod , asi no se tiene que hacer manual
+tasks.register('instalarMod') {
     dependsOn jar
-    into "${System.getProperty('user.home')}/Zomboid/mods/VozGemini"
-    from('mod/VozGemini') { exclude '**/*.jar', '**/.gitkeep' }
-    from(jar) { into '42/media/java' }
+    doLast {
+        copiarMod("${System.getProperty('user.home')}/Zomboid/mods/VozGemini")
+        println "Instalado en Zomboid/mods/VozGemini"
+        if (file("${carpetaWorkshop}/Contents/mods/VozGemini").exists()) {
+            copiarMod("${carpetaWorkshop}/Contents/mods/VozGemini")
+            println "Tambien actualizado en Zomboid/Workshop/VozGemini (el juego puede cargar esa copia)"
+        }
+    }
 }
 // Arma la carpeta para subir al Steam Workshop: Zomboid/Workshop/VozGemini
 // Después, en el juego: menú principal > Workshop > Crear y actualizar ítems > VozGemini
-def carpetaWorkshop = "${System.getProperty('user.home')}/Zomboid/Workshop/VozGemini"
 tasks.register('prepararWorkshop') {
     dependsOn jar
     doLast {
         // El contenido se arma de cero (así no quedan archivos viejos), pero workshop.txt se respeta:
         // después de la primera subida guarda el id del ítem en Steam
         delete "${carpetaWorkshop}/Contents"
-        copy {
-            from('mod/VozGemini') { exclude '**/*.jar', '**/.gitkeep' }
-            into "${carpetaWorkshop}/Contents/mods/VozGemini"
-        }
-        copy {
-            from(jar)
-            into "${carpetaWorkshop}/Contents/mods/VozGemini/42/media/java"
-        }
+        copiarMod("${carpetaWorkshop}/Contents/mods/VozGemini")
         copy {
             from 'workshop/preview.png'
             into carpetaWorkshop

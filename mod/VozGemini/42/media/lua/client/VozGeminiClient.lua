@@ -78,6 +78,7 @@ local REGLAS = "REGLAS:"
     .. "\n- Primero llama a decir_en_el_juego con lo que te dijo. Responde coherente con su 'resultado' y"
     .. " 'lo_que_diria_el_juego', con tus palabras. Un texto entre paréntesis es cómo te afectó: reacciona a eso."
     .. " Si es 'busy', responde corto y concreto con lo que estás haciendo."
+    .. "\n- Si está en la puerta de tu refugio y decides dejarla entrar, llama a abrir_la_puerta."
     .. "\n- Llama también a: recordar (algo importante: su nombre, te ayudó, te robó, te prometió algo),"
     .. " contarle_al_grupo (te pide hablarle a tu grupo, o quieres advertirles; si sale 'no_confias', niégate)"
     .. " y recibir_objeto (te entrega algo y lo aceptas)."
@@ -242,7 +243,10 @@ end
 -- Busca el NPC de A-Life más cercano con el que se puede hablar
 local function buscarNPC(player)
     if not ProjectALife or not ProjectALife.TalkUx then return nil end
-    return seguro(ProjectALife.TalkUx.nearest, player:getPlayerNum(), player)
+    local npc = seguro(ProjectALife.TalkUx.nearest, player:getPlayerNum(), player)
+    if npc then return npc end
+    -- Nadie a la vista: ¿estás en la puerta de un lugar con NPC adentro? Les hablas a través de ella
+    return VozGeminiPuertas and seguro(VozGeminiPuertas.npcTrasPuerta, player) or nil
 end
 
 -- Siempre la misma voz para el mismo NPC (según su id)
@@ -608,8 +612,15 @@ Events.OnKeyStartPressed.Add(function(key)
         return
     end
 
-    -- El NPC estaba hablando o pensando: lo interrumpes (como en una conversación de verdad)
+    -- Ya le hablaste y está pensando tu respuesta: no la cancelamos por apretar la tecla de nuevo
+    -- (Windows repite la tecla sola al mantenerla, y es fácil apretarla sin querer)
+    local tuTurno = esperando and objetivo and not objetivo.iniciativa
+    if tuTurno and not VozGemini_estaHablando() then return end
+
+    -- El NPC estaba hablando (o te hablaba por su cuenta): lo interrumpes, como en una conversación de verdad
     if esperando or VozGemini_ocupado() or VozGemini_estaHablando() then
+        print("[VozGemini] Tecla apretada mientras el NPC " .. (esperando and "pensaba" or "hablaba")
+            .. ": lo interrumpo")
         VozGemini_interrumpir()
         esperando = false
         objetivo = nil
@@ -621,11 +632,20 @@ Events.OnKeyStartPressed.Add(function(key)
 end)
 
 -- Soltar K: manda el audio con todo el contexto del NPC
+-- Soltar la tecla: no cortamos al tiro. A veces el juego (u otro mod que usa la misma tecla) la "suelta"
+-- por un instante aunque el jugador la siga manteniendo; si en 0,15 s vuelve a estar apretada, seguimos grabando.
+local soltadaMs = nil
+local ESPERA_SOLTAR_MS = 150
+
 Events.OnKeyPressed.Add(function(key)
     if key == tecla() then pendienteHablar = nil end -- soltaste antes de que alcanzara a empezar
     if key ~= tecla() or not grabando then return end
+    soltadaMs = getTimestampMs()
+end)
+
+-- Ahora sí: terminó de hablar, mandamos el audio
+local function terminarDeHablar(player)
     grabando = false
-    local player = getPlayer()
     if VozGemini_terminarConversacion() then
         esperando = true
         hablante = objetivo.shell
@@ -636,7 +656,7 @@ Events.OnKeyPressed.Add(function(key)
         objetivo = nil
         if player then player:Say(T("muy_corto", nombreTecla())) end
     end
-end)
+end
 
 -- ===== Cada tick =====
 
@@ -645,11 +665,27 @@ Events.OnTick.Add(function()
     local player = getPlayer()
     mantenerSesion(player)
 
+    -- ¿Soltaste la tecla de verdad, o fue un parpadeo?
+    if grabando and soltadaMs then
+        if isKeyDown(tecla()) then
+            soltadaMs = nil -- falsa alarma: sigues manteniendo la tecla, seguimos grabando
+        elseif getTimestampMs() - soltadaMs >= ESPERA_SOLTAR_MS then
+            soltadaMs = nil
+            terminarDeHablar(player)
+        end
+    end
+
     -- Interrumpiste al NPC: apenas Java termina de cortar (y sigues con la tecla apretada), empieza a grabar
     if pendienteHablar and player then
         if getTimestampMs() - pendienteHablar > 2000 then
+            -- No terminó de cortar a tiempo: forzamos el corte y, si sigues con la tecla, empezamos igual
             pendienteHablar = nil
-            player:Say(T("no_interrumpir"))
+            VozGemini_interrumpir()
+            if isKeyDown(tecla()) and not VozGemini_ocupado() then
+                empezarAHablar(player)
+            else
+                player:Say(T("no_interrumpir"))
+            end
         elseif not VozGemini_ocupado() and not VozGemini_estaHablando() then
             pendienteHablar = nil
             if isKeyDown(tecla()) then empezarAHablar(player) end
@@ -735,6 +771,14 @@ Events.OnTick.Add(function()
         if VozGeminiGrupo then
             local ok, r, l = pcall(VozGeminiGrupo.contar, objetivo, player,
                 VozGemini_accionArg("mensaje"), VozGemini_accionArg("sobre_la_persona"))
+            if ok then resultado, linea = r, l end
+        end
+        VozGemini_responderAccion(resultado, linea)
+    elseif frase ~= nil and VozGemini_accionNombre() == "abrir_la_puerta" then
+        -- Decidió dejarte entrar: el juego confirma si de verdad abre (confianza, armas, zombies)
+        local resultado, linea = "sin_efecto", ""
+        if VozGeminiPuertas then
+            local ok, r, l = pcall(VozGeminiPuertas.abrir, objetivo, player)
             if ok then resultado, linea = r, l end
         end
         VozGemini_responderAccion(resultado, linea)

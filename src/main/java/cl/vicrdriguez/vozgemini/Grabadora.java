@@ -39,6 +39,7 @@ public class Grabadora {
         // Hilo aparte para leer el micrófono sin congelar el juego
         hilo = new Thread(() -> {
             byte[] trozo = new byte[3200]; // 100 ms de audio
+            int sinTecla = 0;              // trozos seguidos sin la tecla apretada
             while (grabando) {
                 int leidos = linea.read(trozo, 0, trozo.length);
                 if (leidos > 0) {
@@ -47,8 +48,11 @@ public class Grabadora {
                     total += leidos;
                     alRecibir.accept(copia);
                 }
-                // Soltaste la tecla o pasó el máximo: el micrófono se apaga solo
-                if (!TeclaHablar.apretada() || total >= MAXIMO_BYTES) {
+                // Soltaste la tecla (0,3 s seguidos: un parpadeo no cuenta) o pasó el máximo: se apaga solo
+                sinTecla = TeclaHablar.apretada() ? 0 : sinTecla + 1;
+                if (sinTecla >= 3 || total >= MAXIMO_BYTES) {
+                    Log.p("Microfono apagado: " + (sinTecla >= 3 ? "tecla soltada" : "maximo de 60 s")
+                            + String.format(" (%.1f s grabados)", total / (double) BYTES_POR_SEGUNDO));
                     grabando = false;
                     linea.stop();
                 }
