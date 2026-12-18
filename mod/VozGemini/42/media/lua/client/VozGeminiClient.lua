@@ -26,7 +26,7 @@ end
 -- Cada cuánto pueden hablarte los NPCs por su cuenta (en milisegundos)
 local ESPERA_POR_NPC = 45000   -- el mismo NPC, máximo una vez cada 45 segundos
 local ESPERA_GLOBAL  = 10000   -- entre todos, máximo una vez cada 10 segundos
-local ESPERA_URGENTE = 4000    -- avisos urgentes ("¡cuidado, atrás tuyo!") pueden saltarse la espera del NPC
+local ESPERA_URGENTE = 8000    -- avisos urgentes ("¡cuidado, atrás tuyo!") pueden saltarse la espera del NPC
 local DISTANCIA_MAX  = 8       -- casillas (conversación)
 local DISTANCIA_SALUDO = 14    -- A-Life saluda desde hasta 14 casillas
 
@@ -520,10 +520,10 @@ Events.OnGameStart.Add(instalarIniciativa)
 -- ===== Teclas =====
 
 -- Apretar K: busca a quién hablarle, lo retiene, se miran y empieza a grabar
-Events.OnKeyStartPressed.Add(function(key)
-    if key ~= tecla() or grabando or esperando then return end
-    local player = getPlayer()
-    if not player then return end
+-- Si apretaste la tecla mientras el NPC hablaba, esperamos a que Java termine de cortar
+local pendienteHablar = nil -- ms en que lo pediste
+
+local function empezarAHablar(player)
 
     -- Si ya estás conversando con alguien cerca, sigues con esa persona
     local npc = nil
@@ -550,10 +550,28 @@ Events.OnKeyStartPressed.Add(function(key)
     else
         objetivo = nil
     end
+end
+
+Events.OnKeyStartPressed.Add(function(key)
+    if key ~= tecla() or grabando then return end
+    local player = getPlayer()
+    if not player then return end
+
+    -- El NPC estaba hablando o pensando: lo interrumpes (como en una conversación de verdad)
+    if esperando or VozGemini_ocupado() or VozGemini_estaHablando() then
+        VozGemini_interrumpir()
+        esperando = false
+        objetivo = nil
+        hablante = nil
+        pendienteHablar = getTimestampMs()
+        return
+    end
+    empezarAHablar(player)
 end)
 
 -- Soltar K: manda el audio con todo el contexto del NPC
 Events.OnKeyPressed.Add(function(key)
+    if key == tecla() then pendienteHablar = nil end -- soltaste antes de que alcanzara a empezar
     if key ~= tecla() or not grabando then return end
     grabando = false
     local player = getPlayer()
@@ -575,6 +593,17 @@ end)
 Events.OnTick.Add(function()
     local player = getPlayer()
     mantenerSesion(player)
+
+    -- Interrumpiste al NPC: apenas Java termina de cortar (y sigues con la tecla apretada), empieza a grabar
+    if pendienteHablar and player then
+        if getTimestampMs() - pendienteHablar > 2000 then
+            pendienteHablar = nil
+            player:Say("(no se pudo interrumpir, intenta de nuevo)")
+        elseif not VozGemini_ocupado() and not VozGemini_estaHablando() then
+            pendienteHablar = nil
+            if isKeyDown(tecla()) then empezarAHablar(player) end
+        end
+    end
 
     -- Indicador en pantalla (solo cuando tú hablas, no cuando el NPC habla por su cuenta)
     if VozGeminiIndicador then

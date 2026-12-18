@@ -13,6 +13,18 @@ public class VozGeminiLua {
         return ok;
     }
 
+    // ¿Gemini está ocupado con otra conversación?
+    @LuaMethod(name = "VozGemini_ocupado", global = true)
+    public static boolean ocupado() {
+        return GeminiLive.estaOcupado();
+    }
+
+    // Cortar lo que el NPC está diciendo (el jugador quiere hablar)
+    @LuaMethod(name = "VozGemini_interrumpir", global = true)
+    public static void interrumpir() {
+        GeminiLive.interrumpir();
+    }
+
     // Soltar K: false si fue muy corto
     @LuaMethod(name = "VozGemini_terminarConversacion", global = true)
     public static boolean terminarConversacion() {

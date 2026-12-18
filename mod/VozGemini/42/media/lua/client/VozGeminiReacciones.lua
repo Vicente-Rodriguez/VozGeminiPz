@@ -186,11 +186,13 @@ function R.revisar(player, puede, sesionUid)
             local advertido = VozGeminiConsecuencias and seguro(VozGeminiConsecuencias.advertenciaDe, c.uid)
 
             if not hostil and not advertido then
-                -- 1) Un zombie encima tuyo: te avisa a gritos
-                if zombie and opinion > -30 and ahora - (e.zombieMs or 0) > A.zombieCadaMs then
+                -- 1) Un zombie encima tuyo que NO estás viendo (atrás o al costado): te avisa a gritos
+                local donde = zombie and lado(player, zombie:getX(), zombie:getY()) or nil
+                if zombie and donde ~= "frente a ti" and opinion > -30
+                        and ahora - (e.zombieMs or 0) > A.zombieCadaMs then
                     proponer(1, npc, "zombie junto al jugador",
                         "¡Hay un zombie a " .. math.floor(zd + 0.5) .. " metros de esta persona, "
-                        .. lado(player, zombie:getX(), zombie:getY()) .. "! Avísale YA a gritos, con urgencia,"
+                        .. donde .. "! Avísale YA a gritos, con urgencia,"
                         .. " en muy pocas palabras (por ejemplo: \"¡Cuidado, atrás!\"). Háblale a ella, de tú.", true)
                     if mejor and mejor.npc == npc then e.zombieMs = ahora end
                 end

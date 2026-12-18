@@ -52,6 +52,8 @@ public class GeminiLive {
     // Audio en vivo: lo que manda el micrófono mientras la conexión se prepara o ya está lista
     private static final ConcurrentLinkedQueue<byte[]> audioPendiente = new ConcurrentLinkedQueue<>();
     private static volatile boolean soltoTecla = false;
+    private static volatile boolean interrumpido = false;
+    private static volatile Oyente oyenteActual = null;
     private static volatile boolean cancelado = false;
 
     // ===== Lo que lee Lua =====
@@ -160,6 +162,29 @@ public class GeminiLive {
         return true;
     }
 
+    // ¿Hay una conversación en curso (conectando, esperando o hablando)?
+    public static boolean estaOcupado() {
+        return ocupado;
+    }
+
+    // El jugador apretó la tecla mientras el NPC hablaba o pensaba: cortamos todo
+    public static void interrumpir() {
+        if (!ocupado) return;
+        interrumpido = true;
+        cancelado = true;
+        soltoTecla = true;
+        Reproductor.cortar();
+        WebSocket ws = conexion;
+        if (ws != null) ws.abort();
+        Oyente o = oyenteActual;
+        if (o != null) {
+            RuntimeException fin = new RuntimeException("interrumpido");
+            o.setupListo.completeExceptionally(fin);
+            o.turnoCompleto.completeExceptionally(fin);
+        }
+        System.out.println("[VozGemini] Interrumpido por el jugador");
+    }
+
     // ===== El NPC habla primero (con un texto que le dice la intención) =====
 
     public static boolean conversarTexto(String mensaje, String instrucciones, String voz) {
@@ -172,11 +197,13 @@ public class GeminiLive {
     private interface Turno { String correr() throws Exception; }
 
     private static void lanzar(Turno turno) {
+        interrumpido = false;
         Thread t = new Thread(() -> {
             try {
                 String r = turno.correr();
-                if (r != null) respuesta = r;
+                if (r != null && !interrumpido) respuesta = r;
             } catch (Exception e) {
+                if (interrumpido) return; // lo cortó el jugador: no es un error
                 String aviso = traducirError(e);
                 System.out.println("[VozGemini] Error con Gemini: " + e);
                 if (AVISO_CUOTA.equals(aviso)) {
@@ -296,6 +323,7 @@ public class GeminiLive {
         long t0 = System.currentTimeMillis();
         Conexion c = new Conexion();
         c.oyente = new Oyente();
+        oyenteActual = c.oyente;
         c.ws = CLIENTE.newWebSocketBuilder()
                 .buildAsync(URI.create((afectivo ? URL_AFECTIVO : URL) + key), c.oyente)
                 .get(10, TimeUnit.SECONDS);

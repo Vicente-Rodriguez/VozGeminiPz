@@ -12,6 +12,7 @@ public class Reproductor {
     private static volatile float paneo = 0f;     // -1 = izquierda, 0 = centro, 1 = derecha
     private static volatile float tapado = 0f;    // 0 = directo, 1 = detrás de paredes (sin agudos)
     private static volatile boolean sonando = false;
+    private static volatile boolean cortado = false; // interrumpido: dejar de sonar YA
 
     private SourceDataLine linea;
     private float izqAnterior = 1f, derAnterior = 1f;
@@ -28,10 +29,16 @@ public class Reproductor {
         return sonando;
     }
 
+    // El jugador interrumpió: lo que esté sonando se corta al tiro
+    public static void cortar() {
+        cortado = true;
+    }
+
     public synchronized void abrir() throws LineUnavailableException {
         linea = AudioSystem.getSourceDataLine(FORMATO_SALIDA);
         linea.open(FORMATO_SALIDA, 19200); // ~200 ms de búfer: los cambios se notan rápido
         linea.start();
+        cortado = false;
         float[] g = ganancias();
         izqAnterior = g[0];
         derAnterior = g[1];
@@ -59,6 +66,7 @@ public class Reproductor {
         if (linea == null) return;
         int muestras = pcm.length / 2;
         for (int inicio = 0; inicio < muestras; inicio += MUESTRAS_POR_BLOQUE) {
+            if (cortado) return;
             int n = Math.min(MUESTRAS_POR_BLOQUE, muestras - inicio);
             float[] meta = ganancias();
             float tapadoMeta = tapado;
@@ -93,7 +101,7 @@ public class Reproductor {
 
     public synchronized void cerrar() {
         if (linea != null) {
-            linea.drain();
+            if (cortado) linea.flush(); else linea.drain(); // interrumpido: no esperar a que termine
             linea.close();
             linea = null;
         }
